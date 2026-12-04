@@ -1,7 +1,7 @@
 {
   "results_format": 1,
   "checker_version": "0.0.1-alpha",
-  "checked_at": "2026-12-04T13:43:35Z",
+  "checked_at": "2026-12-04T14:19:17Z",
   "ready": false,
   "headline": "2 things to fix",
   "counts": {
@@ -243,7 +243,7 @@
           "what": "Free disk space is how much room is left on the drive where the app's code will be kept.",
           "why": "Without enough free space, downloading or building the app stops part way with an error.",
           "status": "ready",
-          "found": "56 GB free on the drive of /tmp/setupcheck-sample-src. The app file does not say how much is needed.",
+          "found": "55 GB free on the drive of /tmp/setupcheck-sample-src. The app file does not say how much is needed.",
           "optional": false,
           "fix": null
         },

@@ -74,10 +74,10 @@ pub struct Fix {
 impl Fix {
     /// The command a person copies: their own lines if given, otherwise the install
     /// command, with the move into its folder first when it runs in one.
-    pub fn command_to_copy(&self) -> Option<String> {
+    pub fn command_to_copy(&self, os: crate::system::OsKind) -> Option<String> {
         self.do_it_yourself.clone().or_else(|| {
             self.install.as_ref().map(|c| match &c.run_in {
-                Some(f) => format!("{}\n{}", crate::platform::cd_line(f), c.text),
+                Some(f) => format!("{}\n{}", crate::platform::cd_line(os, f), c.text),
                 None => c.text.clone(),
             })
         })
@@ -303,7 +303,7 @@ pub fn items_in_order(groups: &[Group]) -> Vec<&Item> {
     v
 }
 
-pub fn next_steps(groups: &[Group]) -> Vec<NextStep> {
+pub fn next_steps(groups: &[Group], os: crate::system::OsKind) -> Vec<NextStep> {
     items_in_order(groups)
         .into_iter()
         .enumerate()
@@ -314,7 +314,7 @@ pub fn next_steps(groups: &[Group]) -> Vec<NextStep> {
                 item_id: i.id.clone(),
                 name: i.name.clone(),
                 what_to_do: fix.map(|f| f.advice.clone()).unwrap_or_default(),
-                command: fix.and_then(|f| f.command_to_copy()),
+                command: fix.and_then(|f| f.command_to_copy(os)),
                 optional: i.optional,
             }
         })

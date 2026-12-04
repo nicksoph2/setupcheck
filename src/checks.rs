@@ -311,7 +311,7 @@ pub fn run_checks(sys: &dyn System, app: &AppFile, opts: &Options) -> Report {
         }),
         script: None,
         how_to_paste: how_to_paste(os),
-        next_steps: next_steps(&groups),
+        next_steps: next_steps(&groups, os),
         groups,
     }
 }
@@ -368,7 +368,7 @@ fn finish(c: &Ctx, groups: &mut [Group], check_again: &str) {
                 continue;
             }
             let Some(fix) = i.fix.as_mut() else { continue };
-            let copy = fix.command_to_copy();
+            let copy = fix.command_to_copy(c.os);
             fix.command = copy.clone();
             if fix.steps.is_empty() {
                 if let Some(cmd) = &copy {
@@ -862,13 +862,13 @@ fn source_state(c: &Ctx) -> SourceState {
 fn download_lines(c: &Ctx, folder: &str) -> String {
     let (owner, repo) = c.app.repo_parts();
     let make = if c.os == OsKind::Windows {
-        format!("mkdir {}", platform::quoted(folder))
+        format!("mkdir {}", platform::quoted(c.os, folder))
     } else {
-        format!("mkdir -p {}", platform::quoted(folder))
+        format!("mkdir -p {}", platform::quoted(c.os, folder))
     };
     format!(
         "{make}\n{}\ngh repo fork {owner}/{repo} --clone",
-        platform::cd_line(folder)
+        platform::cd_line(c.os, folder)
     )
 }
 
@@ -981,7 +981,7 @@ fn source_checks(c: &Ctx, state: &SourceState) -> Vec<Item> {
     }
     if c.facts.signed_in {
         fix.install = fork.ok();
-        fix.advice = format!("{what} You can type the lines below yourself, or let the checker do it for you when you go through the items.");
+        fix.advice = format!("{what} You can type the lines below yourself, or let the \"get ready\" script at the top of the results page do it for you.");
     } else {
         fix.advice = format!(
             "{what} Sign in to GitHub first: you must be signed in before your copy can be made."
@@ -1091,7 +1091,7 @@ fn build_item(c: &Ctx, state: &SourceState, outcome: Option<&BuildOutcome>) -> I
             f,
         );
     };
-    let cd = platform::cd_line(&target);
+    let cd = platform::cd_line(c.os, &target);
     let mut more = shown_commands(
         c,
         &cmds.start,
@@ -1116,7 +1116,7 @@ fn build_item(c: &Ctx, state: &SourceState, outcome: Option<&BuildOutcome>) -> I
     )
     .ok();
     let mut fix = Fix {
-        advice: format!("Build {app} in its folder. You can type the 2 lines below yourself, or let the checker do it for you when you go through the items."),
+        advice: format!("Build {app} in its folder. You can type the 2 lines below yourself, or let the \"get ready\" script at the top of the results page do it for you."),
         install: build_cmd,
         do_it_yourself: Some(format!("{cd}\n{build_text}")),
         more_commands: more.clone(),

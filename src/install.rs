@@ -355,7 +355,7 @@ pub fn build(
             let link = format!("https://github.com/{owner}/{repo}");
             let (o, r) = crate::validate::github_repo_parts(&link)
                 .ok_or_else(|| NoCommand("The app's repository link is not a plain GitHub link.".into()))?;
-            if folder.chars().any(|c| c.is_control() || c == '"') || !crate::platform::is_absolute(os, folder) {
+            if folder.chars().any(|c| c.is_control()) || !crate::platform::is_absolute(os, folder) {
                 return Err(NoCommand("The source folder is not a full, plain folder path.".into()));
             }
             let mut c = make(Installer::GhFork, strs(&["repo", "fork", &format!("{o}/{r}"), "--clone"]));
@@ -366,7 +366,7 @@ pub fn build(
             // The checker itself only ever checks or builds. A `RunnableCargo` can
             // only hold that; it is checked again here all the same.
             crate::appbuild::validate_cargo_args(cargo.args(), &["check", "build"]).map_err(NoCommand)?;
-            if folder.chars().any(|c| c.is_control() || c == '"') || !crate::platform::is_absolute(os, folder) {
+            if folder.chars().any(|c| c.is_control()) || !crate::platform::is_absolute(os, folder) {
                 return Err(NoCommand("The app's folder is not a full, plain folder path.".into()));
             }
             let mut c = make(Installer::CargoBuild, cargo.args().to_vec());
@@ -625,7 +625,7 @@ mod tests {
             ("a;b", "c", "/x"),
             ("a", "b c", "/x"),
             ("a", "b", "relative"),
-            ("a", "b", "/x\"y"),
+            ("a", "b", "/x\u{1}y"),
         ] {
             let n = Need::ForkAndClone {
                 owner: owner.into(),

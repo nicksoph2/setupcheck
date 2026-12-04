@@ -100,7 +100,7 @@ pub fn plan(report: &Report) -> Plan {
                 continue;
             }
             seen.push(cmd.text.clone());
-            let shown = fix.command_to_copy().unwrap_or_else(|| cmd.text.clone());
+            let shown = fix.command_to_copy(os).unwrap_or_else(|| cmd.text.clone());
             let step = match cmd.installer {
                 Installer::CargoBuild => {
                     build = Some(PlannedStep {
@@ -182,7 +182,7 @@ pub fn plan(report: &Report) -> Plan {
                     os,
                     family,
                 ) {
-                    let shown = fix.command_to_copy().unwrap_or_else(|| cmd.text.clone());
+                    let shown = fix.command_to_copy(os).unwrap_or_else(|| cmd.text.clone());
                     p.steps.push(PlannedStep {
                         info: base(
                             format!("making your own public copy of {} on GitHub and downloading its code", report.app.name),
@@ -238,7 +238,7 @@ pub fn plan(report: &Report) -> Plan {
     if build.is_none() && downloads {
         if let Some(cmd) = &report.build_command {
             let shown = match &cmd.run_in {
-                Some(f) => format!("{}\n{}", crate::platform::cd_line(f), cmd.text),
+                Some(f) => format!("{}\n{}", crate::platform::cd_line(os, f), cmd.text),
                 None => cmd.text.clone(),
             };
             build = Some(PlannedStep {
@@ -884,6 +884,54 @@ mod tests {
         assert!(!CMD_LAUNCHER.contains("sam"));
         assert!(text.contains("Update-SearchPath"));
         assert!(text.contains("Read-Host 'Press Enter to start, or close this window to cancel'"));
+    }
+
+    #[test]
+    fn folder_with_quote_marks_is_safe_in_every_script() {
+        for os in [OsKind::Linux, OsKind::Macos, OsKind::Windows] {
+            let folder = if os == OsKind::Windows {
+                "C:\\Users\\sam\\Sam's Projects & more"
+            } else {
+                "/home/sam/Sam's \"Projects\" & more"
+            };
+            let r = report_for(os, folder);
+            let text = render(&r, &plan(&r), os).unwrap();
+            if os == OsKind::Windows {
+                let q = "'C:\\Users\\sam\\Sam''s Projects & more'";
+                assert_eq!(ps_quote(folder).unwrap(), q);
+                assert!(
+                    text.contains(&format!("Push-Location -LiteralPath {q}")),
+                    "{os:?}"
+                );
+                assert!(text.contains(&format!("'--source-folder' {q}")), "{os:?}");
+                continue;
+            }
+            let q = r#"'/home/sam/Sam'\''s "Projects" & more'"#;
+            assert!(text.contains(&format!("cd {q}")), "{os:?}");
+            assert!(text.contains(&format!("'--source-folder' {q}")), "{os:?}");
+            assert!(!text.contains(&format!("cd {folder}")));
+            // Syntax check only, then let bash read back the quoted folder.
+            let dir =
+                std::env::temp_dir().join(format!("setupcheck-sams-{os:?}-{}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let f = dir.join("check.sh");
+            std::fs::write(&f, &text).unwrap();
+            if let Ok(o) = std::process::Command::new("bash")
+                .arg("-n")
+                .arg(&f)
+                .output()
+            {
+                assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+            }
+            if let Ok(o) = std::process::Command::new("bash")
+                .arg("-c")
+                .arg(format!("printf '%s' {q}"))
+                .output()
+            {
+                assert_eq!(String::from_utf8_lossy(&o.stdout), folder);
+            }
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
     }
 
     #[test]

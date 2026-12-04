@@ -48,7 +48,7 @@ Other ways to start it, by typing in a terminal window:
 
 Words you can add after those (for people who want them, and for AI assistants):
   --fix                       go straight to offering each item, one at a time
-  --check-only                only check: never ask to install anything
+  --check-only                accepted, but changes nothing: setupcheck only checks unless --fix is given
   --source-folder <folder>    the folder the app's code goes in, without asking
   --no-open                   do not open the results page in the web browser
   --out <folder>              where to save the results
@@ -107,9 +107,6 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
             s => set_source(&mut a, Source::Path(PathBuf::from(s)))?,
         }
         i += 1;
-    }
-    if a.fix && a.check_only {
-        return Err("--fix and --check-only cannot be used together: one offers to do things, the other never does.".into());
     }
     Ok(a)
 }
@@ -248,32 +245,127 @@ fn choose_source_folder(
     let default = remembered
         .or_else(|| crate::platform::default_source_folder(sys))
         .unwrap_or_default();
-    sys.say("");
-    sys.say(&format!(
-        "{app_name}'s code will be downloaded into a folder of its own, called {repo}, inside a folder you choose."
-    ));
-    sys.say("To use the folder shown in brackets, just press Enter. To use another folder, type its full path and press Enter.");
-    for attempt in 1..=3 {
-        let typed = sys.ask_text(
-            &format!("Which folder should {app_name}'s source code go in?"),
-            &default,
-        );
-        match crate::platform::expand_folder(sys, &typed, &current) {
+    let os = sys.os();
+    let key = enter_key(os);
+    for line in folder_question_lines(os, app_name, repo, &default) {
+        sys.say(&line);
+    }
+    let question = format!("Which folder should {app_name}'s source code go in?");
+    let mut failed = 0;
+    // Closing the folder window does not count as a try, but the questions
+    // still stop after twenty answers so this can never go on for ever.
+    for _ in 0..20 {
+        let typed = sys.ask_text(&question, &default);
+        let candidate = if typed.trim().eq_ignore_ascii_case("b") {
+            match crate::platform::choose_folder_window(sys) {
+                crate::platform::FolderPick::Chosen(path) => path,
+                crate::platform::FolderPick::Cancelled => {
+                    sys.say(&format!(
+                        "The folder window was closed without choosing a folder. You can type b and press {key} to open it again."
+                    ));
+                    continue;
+                }
+                crate::platform::FolderPick::NoWindow => {
+                    sys.say(&format!(
+                        "This computer has no folder window that setupcheck can open. Instead, drag a folder onto this window, or type the folder's full path, then press {key}."
+                    ));
+                    continue;
+                }
+            }
+        } else if typed == default {
+            // Enter was pressed: the suggested folder is used as it is.
+            typed
+        } else {
+            crate::platform::clean_dropped(os, &typed)
+        };
+        match crate::platform::expand_folder(sys, &candidate, &current) {
             Ok(folder) => {
-                let saved = crate::settings::save(sys, &crate::settings::Settings { source_folder: Some(folder.clone()) });
+                let saved = crate::settings::save(
+                    sys,
+                    &crate::settings::Settings {
+                        source_folder: Some(folder.clone()),
+                    },
+                );
                 match saved {
-                    Some(path) => sys.say(&format!("Your choice is saved for next time, in the file {path}")),
-                    None => sys.say("(Your choice could not be saved for next time, so you will be asked again.)"),
+                    Some(path) => sys.say(&format!(
+                        "Your choice is saved for next time, in the file {path}"
+                    )),
+                    None => sys.say(
+                        "(Your choice could not be saved for next time, so you will be asked again.)",
+                    ),
                 }
                 return Ok(Some(folder));
             }
-            Err(e) if attempt < 3 => sys.say(&format!(
-                "{e} Type the full path of a folder, for example {default}, or just press Enter to use that one."
-            )),
-            Err(_) => {}
+            Err(e) => {
+                failed += 1;
+                if failed >= 3 {
+                    break;
+                }
+                sys.say(&format!("{e} {}", try_again_words(key, &default)));
+            }
         }
     }
-    Err(format!("No folder was chosen after three tries. Start setupcheck again, and when it asks for the folder, just press Enter to use {default}."))
+    Err(format!("No folder was chosen after three tries. Start setupcheck again, and when it asks for the folder, just press {key} to use {default}."))
+}
+
+/// The name of the key that ends a typed answer on this system.
+fn enter_key(os: crate::system::OsKind) -> &'static str {
+    match os {
+        crate::system::OsKind::Macos => "Return",
+        _ => "Enter",
+    }
+}
+
+/// What the file window is called on this system.
+fn file_window_name(os: crate::system::OsKind) -> &'static str {
+    match os {
+        crate::system::OsKind::Macos => "a Finder window",
+        crate::system::OsKind::Windows => "a File Explorer window",
+        _ => "your file window",
+    }
+}
+
+/// The lines shown before the folder question.
+fn folder_question_lines(
+    os: crate::system::OsKind,
+    app_name: &str,
+    repo: &str,
+    default: &str,
+) -> Vec<String> {
+    let key = enter_key(os);
+    let mut lines = vec![
+        String::new(),
+        format!(
+            "{app_name}'s code will be downloaded into a folder of its own, called {repo}, inside a folder you choose."
+        ),
+    ];
+    if !default.is_empty() {
+        lines.push(format!("The suggested folder is: {default}"));
+    }
+    lines.push(if default.is_empty() {
+        "There are two ways to choose:".to_string()
+    } else {
+        "There are three ways to choose:".to_string()
+    });
+    if !default.is_empty() {
+        lines.push(format!("  - Press {key} to use the suggested folder."));
+    }
+    lines.push(format!(
+        "  - Type the letter b and press {key} to choose a folder in a window."
+    ));
+    lines.push(format!(
+        "  - Or drag a folder from {} onto this window, then press {key}.",
+        file_window_name(os)
+    ));
+    lines
+}
+
+fn try_again_words(key: &str, default: &str) -> String {
+    if default.is_empty() {
+        format!("Type b and press {key} to choose a folder in a window, or drag a folder onto this window and press {key}.")
+    } else {
+        format!("Press {key} to use {default}, type b and press {key} to choose a folder in a window, or drag a folder onto this window and press {key}.")
+    }
 }
 
 /// Run the whole program. Returns the exit code: 0 ready, 1 things to fix,
@@ -372,15 +464,18 @@ fn run_inner(sys: &dyn System, args: &mut Args) -> i32 {
     }
 }
 
-/// True when some item that is not ready has something to do (a command to run
-/// or lines to type).
-fn has_something_to_do(report: &Report) -> bool {
-    report.items().any(|i| {
-        i.status != Status::Ready
-            && i.fix
-                .as_ref()
-                .is_some_and(|f| f.install.is_some() || f.do_it_yourself.is_some())
-    })
+/// The last line printed: what the person does next.
+fn what_next(report: &Report, opened: bool, page: &str) -> String {
+    if report.next_steps.is_empty() {
+        format!(
+            "This computer is ready for {}. Nothing more is needed.",
+            report.app.name
+        )
+    } else if opened {
+        "What to do next: the results page has opened in your web browser. Do what the top of that page says.".to_string()
+    } else {
+        format!("What to do next: open the results page in your web browser and do what the top of that page says. The page is the file {page}")
+    }
 }
 
 /// The one fix flow, used by `--fix` and by a yes to the question after the summary.
@@ -634,41 +729,23 @@ pub fn run_loaded(sys: &dyn System, args: &Args, text: &str, mut source: AppFile
     if !save_and_show(&mut report, &out, &html_path, &json_path) {
         return 2;
     }
-    // Without --fix, in a terminal, offer the same fix flow once.
-    let may_offer = !args.fix && !args.check_only && sys.is_terminal();
-    if may_offer
-        && has_something_to_do(&report)
-        && sys.ask_yes_no(
-            "\nDo you want to go through these now? Nothing is done without a yes for each one.",
-        )
-    {
-        report = fix_flow(
-            sys,
-            &app,
-            &mut opts,
-            report,
-            warning.as_deref(),
-            &mut trust,
-            &log_path,
-        );
-        fixed = true;
-        if !save_and_show(&mut report, &out, &html_path, &json_path) {
-            return 2;
-        }
-    }
     if fixed {
         println!("A record of what was installed: {}", shown(&log_path));
     }
+    let mut opened = false;
     if !args.no_open {
         if let Some((program, browser_args)) =
             crate::platform::browser_command(sys.os(), &shown(&html_path))
         {
             let a: Vec<&str> = browser_args.iter().map(|s| s.as_str()).collect();
-            if sys.run(program, &a).is_none() {
-                println!("(The results page could not be opened by itself. Open the file named above in your web browser.)");
-            }
+            // Explorer on Windows reports failure even when it opened the page.
+            opened = sys
+                .run(program, &a)
+                .is_some_and(|o| o.success || sys.os() == crate::system::OsKind::Windows);
         }
     }
+    sys.say("");
+    sys.say(&what_next(&report, opened, &shown(&html_path)));
     if report.ready {
         0
     } else {
@@ -1026,7 +1103,6 @@ mod tests {
             let mut s = crate::fake::healthy(os);
             s.terminal = true;
             s.text_answers.borrow_mut().push_back(String::new()); // Enter: take the default
-            s.answer(false); // "go through these now?"
             run_loaded(
                 &s,
                 &demo_args(&dir, &[]),
@@ -1046,6 +1122,269 @@ mod tests {
                 .borrow()
                 .iter()
                 .any(|l| l.contains("saved for next time") && l.contains(settings)));
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
+    }
+
+    #[test]
+    fn the_folder_question_names_the_three_ways_with_this_systems_key() {
+        use crate::system::OsKind;
+        let lines = |os, d: &str| folder_question_lines(os, "Demo", "demo", d);
+        let intro = "Demo's code will be downloaded into a folder of its own, called demo, inside a folder you choose.";
+        assert_eq!(
+            lines(OsKind::Macos, "/Users/sam/Projects"),
+            [
+                "",
+                intro,
+                "The suggested folder is: /Users/sam/Projects",
+                "There are three ways to choose:",
+                "  - Press Return to use the suggested folder.",
+                "  - Type the letter b and press Return to choose a folder in a window.",
+                "  - Or drag a folder from a Finder window onto this window, then press Return.",
+            ]
+        );
+        assert_eq!(
+            lines(OsKind::Windows, "C:\\Users\\sam\\Projects"),
+            [
+                "",
+                intro,
+                "The suggested folder is: C:\\Users\\sam\\Projects",
+                "There are three ways to choose:",
+                "  - Press Enter to use the suggested folder.",
+                "  - Type the letter b and press Enter to choose a folder in a window.",
+                "  - Or drag a folder from a File Explorer window onto this window, then press Enter.",
+            ]
+        );
+        assert_eq!(
+            lines(OsKind::Linux, "/home/sam/Projects"),
+            [
+                "",
+                intro,
+                "The suggested folder is: /home/sam/Projects",
+                "There are three ways to choose:",
+                "  - Press Enter to use the suggested folder.",
+                "  - Type the letter b and press Enter to choose a folder in a window.",
+                "  - Or drag a folder from your file window onto this window, then press Enter.",
+            ]
+        );
+        // With nothing to suggest, there is no Enter-for-the-default line.
+        let none = lines(OsKind::Linux, "").join("\n");
+        assert!(none.contains("There are two ways to choose:"));
+        assert!(!none.contains("suggested"));
+    }
+
+    fn linux_with_window(zenity: Option<crate::system::CmdOutput>) -> crate::fake::FakeSystem {
+        let mut s = crate::fake::healthy(crate::system::OsKind::Linux);
+        s.terminal = true;
+        s.env.insert("DISPLAY".into(), ":0".into());
+        s.env.insert("PATH".into(), "/usr/bin".into());
+        if let Some(out) = zenity {
+            s.files.insert("/usr/bin/zenity".into(), String::new());
+            s.cmd(
+                "zenity --file-selection --directory --title Choose the folder for the source code",
+                out,
+            );
+        }
+        s
+    }
+
+    #[test]
+    fn b_opens_the_folder_window_and_its_choice_is_checked_like_a_typed_one() {
+        let dir = temp("browse");
+        let sams = "/home/sam/Sam's \"Projects\" & more";
+        let s = linux_with_window(Some(crate::fake::ok(&format!("{sams}\n"))));
+        s.text_answers.borrow_mut().push_back("b".into());
+        run_loaded(
+            &s,
+            &demo_args(&dir, &["--check-only"]),
+            crate::appfile::SAMPLE,
+            local_source(),
+        );
+        assert_eq!(json_of(&dir)["source_folder"], sams);
+        let saved = s.written.borrow();
+        let saved: crate::settings::Settings = toml::from_str(
+            saved
+                .get("/home/sam/.config/setupcheck/settings.toml")
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(saved.source_folder.as_deref(), Some(sams));
+
+        // A folder chosen in the window goes through the same checks as a typed one.
+        let s = linux_with_window(Some(crate::fake::ok("/home/sam/a\u{7}b\n")));
+        for a in ["B", "/home/sam/Code"] {
+            s.text_answers.borrow_mut().push_back(a.into());
+        }
+        run_loaded(
+            &s,
+            &demo_args(&dir, &["--check-only"]),
+            crate::appfile::SAMPLE,
+            local_source(),
+        );
+        assert_eq!(json_of(&dir)["source_folder"], "/home/sam/Code");
+        assert_eq!(s.questions.borrow().len(), 2);
+        assert!(s
+            .said
+            .borrow()
+            .iter()
+            .any(|l| l.contains("control character")));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn closing_the_folder_window_is_not_one_of_the_three_tries() {
+        let dir = temp("cancel");
+        let s = linux_with_window(Some(crate::fake::fail("")));
+        // Four closed windows, then a refused answer, then a good one.
+        for a in ["b", "b", "b", "b", "a\u{7}b", "/home/sam/Code"] {
+            s.text_answers.borrow_mut().push_back(a.into());
+        }
+        let code = run_loaded(
+            &s,
+            &demo_args(&dir, &["--check-only"]),
+            crate::appfile::SAMPLE,
+            local_source(),
+        );
+        assert_ne!(code, 2);
+        assert_eq!(json_of(&dir)["source_folder"], "/home/sam/Code");
+        let said = s.said.borrow();
+        assert_eq!(
+            said.iter()
+                .filter(|l| *l
+                    == "The folder window was closed without choosing a folder. You can type b and press Enter to open it again.")
+                .count(),
+            4
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn no_folder_window_says_so_and_a_dragged_folder_is_taken() {
+        let dir = temp("nowindow");
+        let sams = "/home/sam/Sam's \"Projects\" & more";
+        let s = linux_with_window(None); // no zenity, no kdialog
+        for a in ["b", r#"'/home/sam/Sam'\''s "Projects" & more' "#] {
+            s.text_answers.borrow_mut().push_back(a.into());
+        }
+        run_loaded(
+            &s,
+            &demo_args(&dir, &["--check-only"]),
+            crate::appfile::SAMPLE,
+            local_source(),
+        );
+        assert!(s.said.borrow().iter().any(|l| l
+            == "This computer has no folder window that setupcheck can open. Instead, drag a folder onto this window, or type the folder's full path, then press Enter."));
+        assert_eq!(json_of(&dir)["source_folder"], sams);
+        // macOS Terminal's form of a dragged folder.
+        let mut s = crate::fake::healthy(crate::system::OsKind::Macos);
+        s.terminal = true;
+        s.text_answers
+            .borrow_mut()
+            .push_back(r#"/Users/sam/Sam\'s\ \"Projects\"\ \&\ more "#.into());
+        run_loaded(
+            &s,
+            &demo_args(&dir, &["--check-only"]),
+            crate::appfile::SAMPLE,
+            local_source(),
+        );
+        assert_eq!(
+            json_of(&dir)["source_folder"],
+            "/Users/sam/Sam's \"Projects\" & more"
+        );
+        // Windows: a dragged folder in double quotes; backslashes stay.
+        let mut s = crate::fake::healthy(crate::system::OsKind::Windows);
+        s.terminal = true;
+        s.text_answers
+            .borrow_mut()
+            .push_back(r#""C:\Users\sam\Sam's Projects & more""#.into());
+        run_loaded(
+            &s,
+            &demo_args(&dir, &["--check-only"]),
+            crate::appfile::SAMPLE,
+            local_source(),
+        );
+        assert_eq!(
+            json_of(&dir)["source_folder"],
+            r"C:\Users\sam\Sam's Projects & more"
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn folder_with_quote_marks_is_safe_in_terminal_page_json_and_check_again() {
+        use crate::system::OsKind;
+        for (os, folder, cd) in [
+            (
+                OsKind::Linux,
+                "/home/sam/Sam's \"Projects\" & more",
+                r#"cd '/home/sam/Sam'\''s "Projects" & more'"#,
+            ),
+            (
+                OsKind::Macos,
+                "/Users/sam/Sam's \"Projects\" & more",
+                r#"cd '/Users/sam/Sam'\''s "Projects" & more'"#,
+            ),
+            (
+                OsKind::Windows,
+                r"C:\Users\sam\Sam's Projects & more",
+                r#"cd "C:\Users\sam\Sam's Projects & more""#,
+            ),
+        ] {
+            let dir = temp("sams");
+            let s = crate::fake::healthy(os);
+            run_loaded(
+                &s,
+                &demo_args(&dir, &["--check-only", "--source-folder", folder]),
+                crate::appfile::SAMPLE,
+                local_source(),
+            );
+            let quoted = &cd[3..];
+            // Terminal.
+            let report = crate::checks::run_checks(
+                &s,
+                &crate::appfile::parse(crate::appfile::SAMPLE).unwrap(),
+                &crate::checks::Options {
+                    source_folder: Some(folder.into()),
+                    check_again: whole_command(
+                        &s,
+                        &[
+                            "/apps/demo.toml".into(),
+                            "--source-folder".into(),
+                            folder.into(),
+                        ],
+                    ),
+                    ..crate::checks::Options::default()
+                },
+            );
+            let shown = crate::output::terminal::render(&report);
+            assert!(shown.contains(&format!("      {cd}\n")), "{os:?}: {shown}");
+            assert!(
+                shown.contains(&format!("--source-folder {}", &cd[3..])),
+                "{os:?}: {shown}"
+            );
+            // JSON: the same text, read back exactly.
+            let json = std::fs::read_to_string(dir.join("demo-setup-check.json")).unwrap();
+            let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+            assert_eq!(v["source_folder"], folder);
+            let inside = |t: &str| {
+                let e = serde_json::to_string(t).unwrap();
+                e[1..e.len() - 1].to_string()
+            };
+            assert!(json.contains(&inside(cd)), "{os:?}");
+            let again = format!("--source-folder {quoted}");
+            assert!(json.contains(&inside(&again)), "{os:?}");
+            // Page: the command is escaped for HTML, so the browser shows it unchanged.
+            let html = std::fs::read_to_string(dir.join("demo-setup-check.html")).unwrap();
+            assert!(html.contains(&crate::output::html::escape(cd)), "{os:?}");
+            assert!(
+                html.contains(&crate::output::html::escape(&again)),
+                "{os:?}"
+            );
+            assert!(!html.contains(folder));
+            // The check-again command built for the terminal quotes it the same way.
+            assert!(
+                whole_command(&s, &["--source-folder".into(), folder.into()]).ends_with(&again)
+            );
             std::fs::remove_dir_all(&dir).unwrap();
         }
     }
@@ -1131,76 +1470,92 @@ mod tests {
     }
 
     #[test]
-    fn terminal_offers_the_fix_flow_once_and_yes_enters_it() {
-        let dir = temp("offer-yes");
-        let mut s = crate::fake::healthy(crate::system::OsKind::Linux);
-        s.terminal = true;
-        s.commands.remove("trunk --version");
-        s.answer(true); // go through these now
-        s.answer(false); // download the code (needed items come first)
-        s.answer(true); // install trunk (optional, so it comes last)
-        run_loaded(
-            &s,
-            &demo_args(&dir, &["--source-folder", "/home/sam/Projects"]),
-            crate::appfile::SAMPLE,
-            local_source(),
-        );
-        let q = s.questions.borrow();
-        assert!(
-            q[0].contains("Do you want to go through these now?"),
-            "{q:?}"
-        );
-        assert_eq!(
-            q.iter().filter(|x| x.contains("go through these")).count(),
-            1
-        );
-        assert_eq!(
-            *s.ran_visible.borrow(),
-            vec!["cargo install trunk --locked".to_string()]
-        );
-        assert!(dir.join("demo-install-log.txt").is_file());
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
-    fn terminal_offer_answered_no_does_nothing() {
-        let dir = temp("offer-no");
-        let mut s = crate::fake::healthy(crate::system::OsKind::Windows);
-        s.terminal = true;
-        s.commands.remove("trunk --version");
-        s.answer(false);
-        run_loaded(
-            &s,
-            &demo_args(&dir, &["--source-folder", "C:\\Src"]),
-            crate::appfile::SAMPLE,
-            local_source(),
-        );
-        assert_eq!(s.questions.borrow().len(), 1);
-        assert!(s.ran_visible.borrow().is_empty());
-        assert!(!dir.join("demo-install-log.txt").exists());
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
-    fn check_only_and_no_terminal_never_offer() {
-        for (terminal, extra) in [(true, vec!["--check-only"]), (false, vec![])] {
-            let dir = temp("checkonly");
-            let mut s = crate::fake::healthy(crate::system::OsKind::Macos);
+    fn without_fix_nothing_is_ever_offered_or_run() {
+        for (os, terminal, extra) in [
+            (crate::system::OsKind::Linux, true, vec![]),
+            (crate::system::OsKind::Windows, true, vec!["--check-only"]),
+            (crate::system::OsKind::Macos, false, vec![]),
+        ] {
+            let dir = temp("never-offer");
+            let mut s = crate::fake::healthy(os);
             s.terminal = terminal;
             s.commands.remove("trunk --version");
+            for _ in 0..5 {
+                s.answer(true); // would say yes to anything asked
+            }
+            let folder = if os == crate::system::OsKind::Windows {
+                "C:\\Src"
+            } else {
+                "/home/sam/Projects"
+            };
             let mut e = extra.clone();
-            e.extend(["--source-folder", "/Users/sam/Projects"]);
+            e.extend(["--source-folder", folder]);
             run_loaded(
                 &s,
                 &demo_args(&dir, &e),
                 crate::appfile::SAMPLE,
                 local_source(),
             );
-            assert!(s.questions.borrow().is_empty(), "terminal={terminal}");
+            assert!(
+                s.questions.borrow().is_empty(),
+                "{os:?} asked {:?}",
+                s.questions.borrow()
+            );
             assert!(s.ran_visible.borrow().is_empty());
+            assert!(!dir.join("demo-install-log.txt").exists());
             std::fs::remove_dir_all(&dir).unwrap();
         }
-        assert!(p(&["--fix", "--check-only"]).is_err());
+        // --check-only is still accepted, and changes nothing, even with --fix.
+        assert!(p(&["--check-only"]).is_ok());
+        assert!(p(&["--fix", "--check-only"]).unwrap().fix);
+    }
+
+    #[test]
+    fn the_last_line_says_what_to_do_next() {
+        let dir = temp("what-next");
+        let page = shown(&dir.join("demo-setup-check.html"));
+        // Things to do, page not opened (--no-open): where the page is.
+        let mut s = crate::fake::healthy(crate::system::OsKind::Linux);
+        s.commands.remove("trunk --version");
+        run_loaded(
+            &s,
+            &demo_args(&dir, &["--source-folder", "/home/sam/Projects"]),
+            crate::appfile::SAMPLE,
+            local_source(),
+        );
+        assert_eq!(
+            s.said.borrow().last().unwrap(),
+            &format!("What to do next: open the results page in your web browser and do what the top of that page says. The page is the file {page}")
+        );
+        // Things to do, page opened in the browser.
+        let mut s = crate::fake::healthy(crate::system::OsKind::Linux);
+        s.commands.remove("trunk --version");
+        s.prefix_commands
+            .push(("xdg-open ".into(), crate::fake::ok("")));
+        let args = parse_args(&[
+            "--out".into(),
+            dir.display().to_string(),
+            "--source-folder".into(),
+            "/home/sam/Projects".into(),
+        ])
+        .unwrap();
+        run_loaded(&s, &args, crate::appfile::SAMPLE, local_source());
+        assert_eq!(
+            s.said.borrow().last().unwrap(),
+            "What to do next: the results page has opened in your web browser. Do what the top of that page says."
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+        // Nothing to do.
+        let mut r = crate::checks::run_checks(
+            &s,
+            &crate::appfile::parse(crate::appfile::SAMPLE).unwrap(),
+            &crate::checks::Options::default(),
+        );
+        r.next_steps.clear();
+        assert_eq!(
+            what_next(&r, true, "x"),
+            "This computer is ready for Demo. Nothing more is needed."
+        );
     }
 
     #[test]
@@ -1295,7 +1650,7 @@ mod tests {
         let dir = temp("folder-again");
         let mut s = crate::fake::healthy(crate::system::OsKind::Linux);
         s.terminal = true;
-        for answer in ["a\"b", "/home/sam/Code"] {
+        for answer in ["a\u{7}b", "/home/sam/Code"] {
             s.text_answers.borrow_mut().push_back(answer.into());
         }
         s.answer(false);
@@ -1310,11 +1665,11 @@ mod tests {
             .said
             .borrow()
             .iter()
-            .any(|l| l.contains("Type the full path of a folder")));
+            .any(|l| l.contains("control character") && l.contains("type b and press Enter")));
 
         let mut s = crate::fake::healthy(crate::system::OsKind::Linux);
         s.terminal = true;
-        for answer in ["a\"b", "c\"d", "e\"f"] {
+        for answer in ["a\u{7}b", "c\u{7}d", "e\u{7}f"] {
             s.text_answers.borrow_mut().push_back(answer.into());
         }
         let code = run_loaded(

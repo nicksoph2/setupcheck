@@ -19,7 +19,8 @@ pub fn load(sys: &dyn System) -> Settings {
         .map(|s| Settings {
             // A remembered folder is used only if it is still a plain full path.
             source_folder: s.source_folder.filter(|f| {
-                !f.chars().any(|c| c.is_control() || c == '"')
+                !f.chars().any(|c| c.is_control())
+                    && !(sys.os() == crate::system::OsKind::Windows && f.contains('"'))
                     && crate::platform::is_absolute(sys.os(), f)
             }),
         })
@@ -44,21 +45,22 @@ mod tests {
     fn saved_folder_is_read_back_on_each_system() {
         for os in [OsKind::Linux, OsKind::Macos, OsKind::Windows] {
             let mut s = healthy(os);
-            let folder = if os == OsKind::Windows {
-                "D:\\Code"
+            for folder in if os == OsKind::Windows {
+                ["D:\\Code", "C:\\Users\\sam\\Sam's Projects & more"]
             } else {
-                "/data/code"
-            };
-            let path = save(
-                &s,
-                &Settings {
-                    source_folder: Some(folder.into()),
-                },
-            )
-            .unwrap();
-            let text = s.written.borrow().get(&path).cloned().unwrap();
-            s.files.insert(path, text);
-            assert_eq!(load(&s).source_folder.as_deref(), Some(folder), "{os:?}");
+                ["/data/code", "/home/sam/Sam's \"Projects\" & more"]
+            } {
+                let path = save(
+                    &s,
+                    &Settings {
+                        source_folder: Some(folder.into()),
+                    },
+                )
+                .unwrap();
+                let text = s.written.borrow().get(&path).cloned().unwrap();
+                s.files.insert(path, text);
+                assert_eq!(load(&s).source_folder.as_deref(), Some(folder), "{os:?}");
+            }
         }
     }
 
@@ -75,5 +77,23 @@ mod tests {
             "source_folder = \"relative/x\"".into(),
         );
         assert_eq!(load(&s).source_folder, None);
+        // A control character, written in by hand, is not used.
+        s.files.insert(
+            "/home/sam/.config/setupcheck/settings.toml".into(),
+            "source_folder = \"/x\\u0007y\"".into(),
+        );
+        assert_eq!(load(&s).source_folder, None);
+        // Nor a double quote mark on Windows, where a folder cannot have one.
+        let mut w = healthy(OsKind::Windows);
+        w.files.insert(
+            "C:\\Users\\sam\\AppData\\Roaming\\setupcheck\\settings.toml".into(),
+            "source_folder = 'C:\\a b'".into(),
+        );
+        assert_eq!(load(&w).source_folder.as_deref(), Some("C:\\a b"));
+        w.files.insert(
+            "C:\\Users\\sam\\AppData\\Roaming\\setupcheck\\settings.toml".into(),
+            "source_folder = 'C:\\a\"b'".into(),
+        );
+        assert_eq!(load(&w).source_folder, None);
     }
 }
