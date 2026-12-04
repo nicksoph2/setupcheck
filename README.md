@@ -32,9 +32,7 @@ Microsoft. Only click Run anyway for a file you downloaded from this page.
 
 ## Mac
 
-1. Click the Apple menu at the top left of the screen, then **About This Mac**.
-   - If it says **Chip: Apple**, download this file: **[setupcheck-mac-apple-chip.zip](https://github.com/nicksoph2/setupcheck/releases/download/v0.01-alpha/setupcheck-mac-apple-chip.zip)**
-   - If it says **Processor: Intel**, download this file: **[setupcheck-mac-intel-chip.zip](https://github.com/nicksoph2/setupcheck/releases/download/v0.01-alpha/setupcheck-mac-intel-chip.zip)**
+1. Click this link to download the file: **[setupcheck-mac.zip](https://github.com/nicksoph2/setupcheck/releases/download/v0.01-alpha/setupcheck-mac.zip)**
 2. Open your **Downloads** folder. If you see the zip file and no folder with the same name, double-click the zip file. Open the folder.
 3. Double-click **setupcheck**. The Mac says it cannot open it. Click **Done**.
 4. Click the Apple menu, then **System Settings**, then **Privacy & Security**. Scroll down to the line about "setupcheck" and click **Open Anyway**. Type your Mac password if it asks.
@@ -51,9 +49,7 @@ Apple. Only click Open Anyway for a file you downloaded from this page.
 
 ## Linux
 
-1. Download one file.
-   - An ordinary PC: **[setupcheck-linux.zip](https://github.com/nicksoph2/setupcheck/releases/download/v0.01-alpha/setupcheck-linux.zip)**
-   - An ARM computer, such as a Raspberry Pi, or Linux in a virtual machine on a Mac with an Apple chip: **[setupcheck-linux-arm.zip](https://github.com/nicksoph2/setupcheck/releases/download/v0.01-alpha/setupcheck-linux-arm.zip)**
+1. Click this link to download the file: **[setupcheck-linux.zip](https://github.com/nicksoph2/setupcheck/releases/download/v0.01-alpha/setupcheck-linux.zip)**
 2. Open your **Downloads** folder in the Files app.
 3. Right-click the zip file and click **Extract** (it may say **Extract Here**). Open the new folder.
 4. Right-click an empty part of that folder's window and click **Open in Terminal**. A terminal window opens.
