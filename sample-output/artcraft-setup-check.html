@@ -83,7 +83,7 @@ footer { margin-top: 40px; font-size: 0.9em; color: #666; }
 </li>
 <li><strong>Making your own public copy of ArtCraft on GitHub and downloading its code</strong><p><strong>What it is:</strong> ArtCraft&#39;s code, downloaded to this computer (a &quot;clone&quot;) from your own copy on GitHub.</p><p><strong>Why it is needed:</strong> Without it, there is nothing for you or your assistant to change, build or try.</p><p><strong>How long:</strong> from under a minute to several minutes.</p><p><strong>What it asks you for:</strong> Nothing.</p><p class="label">The command it runs</p><pre class="cmd">mkdir -p &quot;/tmp/setupcheck-sample-src&quot;
 cd &quot;/tmp/setupcheck-sample-src&quot;
-gh repo fork storytold/artcraft --clone</pre>
+gh repo fork storytold/artcraft --clone -- --filter=blob:none --progress</pre>
 </li>
 <li><strong>Building ArtCraft</strong><p><strong>What it is:</strong> Building turns ArtCraft&#39;s code into a program on this computer.</p><p><strong>Why it is needed:</strong> Without a build that works, you cannot try ArtCraft or check that your changes work.</p><p><strong>How long:</strong> from about 5 minutes to more than an hour.</p><p><strong>What it asks you for:</strong> Whether to build now: yes or no. Building can take a long time.</p><p class="label">The command it runs</p><pre class="cmd">cd &quot;/tmp/setupcheck-sample-src/artcraft&quot;
 SQLX_OFFLINE=true cargo build -p artcraft</pre>
@@ -100,7 +100,7 @@ SQLX_OFFLINE=true cargo build -p artcraft</pre>
 </li>
 <li><strong>ArtCraft&#39;s source code</strong> — Make your own public copy of ArtCraft on GitHub (a &quot;fork&quot;) and download the code to this computer (a &quot;clone&quot;), into /tmp/setupcheck-sample-src/artcraft. The copy on GitHub is public, like the app itself. Sign in to GitHub first: you must be signed in before your copy can be made. <a href="#item-source-code">(all the details)</a><pre class="cmd">mkdir -p &quot;/tmp/setupcheck-sample-src&quot;
 cd &quot;/tmp/setupcheck-sample-src&quot;
-gh repo fork storytold/artcraft --clone</pre>
+gh repo fork storytold/artcraft --clone -- --filter=blob:none --progress</pre>
 </li>
 <li><strong>Build and try ArtCraft</strong> — The code must be downloaded before ArtCraft can be built. Nothing to type here. <a href="#item-build">(all the details)</a></li>
 </ol>
@@ -124,7 +124,7 @@ gh repo fork storytold/artcraft --clone</pre>
 <li><a href="https://github.com/storytold/craft-contrib/blob/main/standards/claims.md">https://github.com/storytold/craft-contrib/blob/main/standards/claims.md</a> — How to claim an issue before working on it, so two people do not build the same fix.</li>
 </ul>
 <h3>This computer</h3>
-<ul><li>System: Ubuntu 24.04.5 LTS</li><li>Chip: Intel or AMD, 64-bit (x86_64)</li><li>Checked at: 4 December 2026, 14:53 (UTC)</li></ul>
+<ul><li>System: Ubuntu 24.04.5 LTS</li><li>Chip: Intel or AMD, 64-bit (x86_64)</li><li>Checked at: 4 December 2026, 16:26 (UTC)</li></ul>
 <h3>Your computer</h3>
 <div class="card ready" id="item-operating-system"><h3><span>Operating system</span><span class="badge ready">Ready</span></h3>
 <p><strong>What it is:</strong> The operating system is the main program that runs this computer (Windows, macOS or Linux).</p>
@@ -139,7 +139,7 @@ gh repo fork storytold/artcraft --clone</pre>
 <div class="card ready" id="item-disk-space"><h3><span>Free disk space</span><span class="badge ready">Ready</span></h3>
 <p><strong>What it is:</strong> Free disk space is how much room is left on the drive where the app&#39;s code will be kept.</p>
 <p><strong>Why it is needed:</strong> Without enough free space, downloading or building the app stops part way with an error.</p>
-<p class="found"><strong>What was found:</strong> 55 GB free on the drive of /tmp/setupcheck-sample-src. The app file does not say how much is needed.</p>
+<p class="found"><strong>What was found:</strong> 54 GB free on the drive of /tmp/setupcheck-sample-src. The app file does not say how much is needed.</p>
 </div>
 <div class="card ready" id="item-memory"><h3><span>Memory</span><span class="badge ready">Ready</span></h3>
 <p><strong>What it is:</strong> Memory (RAM) is the computer&#39;s working space while programs run.</p>
@@ -303,7 +303,7 @@ gh repo fork storytold/artcraft --clone</pre>
 <p class="label">Command to copy</p>
 <pre class="cmd">mkdir -p &quot;/tmp/setupcheck-sample-src&quot;
 cd &quot;/tmp/setupcheck-sample-src&quot;
-gh repo fork storytold/artcraft --clone</pre>
+gh repo fork storytold/artcraft --clone -- --filter=blob:none --progress</pre>
 <p class="label">What will happen</p><p>The first line makes the folder (if it already exists, nothing happens). The second line moves the terminal window into it. The third line makes your own copy of the app on GitHub (a &quot;fork&quot;) if you do not have one yet, then downloads the code to this computer (a &quot;clone&quot;), into a new folder named after the app. It asks no questions. It takes from under a minute to several minutes, depending on the size of the app and your internet connection. Lines such as &quot;Cloning into&quot; and &quot;Receiving objects&quot; show the progress; that is normal.</p>
 <p class="label">How to tell it worked</p><p>It has worked when it says that it cloned your copy (for example &quot;Cloned fork&quot;) and no line starts with &quot;error&quot; or &quot;failed&quot;. Then check again: copy the command under &quot;Check again&quot; and run it in a terminal window. This item then shows &quot;Ready&quot;.</p>
 <p class="label">Check again</p>
@@ -312,7 +312,7 @@ gh repo fork storytold/artcraft --clone</pre>
 <div class="card ready" id="item-source-folder"><h3><span>Folder for the source code</span><span class="badge ready">Ready</span></h3>
 <p><strong>What it is:</strong> The folder on this computer where ArtCraft&#39;s code will be kept, in a folder of its own.</p>
 <p><strong>Why it is needed:</strong> Without it, the checker does not know where to put ArtCraft&#39;s code.</p>
-<p class="found"><strong>What was found:</strong> /tmp/setupcheck-sample-src (it does not exist yet; it will be made when the code is downloaded).</p>
+<p class="found"><strong>What was found:</strong> /tmp/setupcheck-sample-src (it does not exist yet; it will be made when the code is downloaded). Its drive has 54 GB free.</p>
 </div>
 <h3>Build and try ArtCraft</h3>
 <div class="card needs-attention" id="item-build"><h3><span>Build and try ArtCraft</span><span class="badge needs-attention">Needs attention</span></h3>

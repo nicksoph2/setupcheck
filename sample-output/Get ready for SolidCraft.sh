@@ -13,12 +13,43 @@ close_window() {
   [ "${SETUPCHECK_STARTED_BY_CHECKER:-}" = 1 ] && return 0
   echo; read -r -p 'Press Enter to close this window.' _ < /dev/tty || true
 }
+drive_of() { d="$1"; while [ ! -d "$d" ]; do d="$(dirname "$d")"; done; df -Pk "$d" 2>/dev/null | awk 'NR==2 { printf "%.0f %s\n", $4 * 1024, $6 }'; }
+room_level() { if [ "$1" -lt "$3" ]; then echo 2; elif [ "$1" -lt "$2" ]; then echo 1; else echo 0; fi; }
+room_figures() {
+  figures=''; level=0; full=0; src_m=''
+  set -- $(drive_of '/tmp/setupcheck-sample-src')
+  if [ -n "$1" ]; then
+    src_m="$2"; figures="$(gb_text "$1")"' free on the drive of /tmp/setupcheck-sample-src'
+    level=$(room_level "$1" 10000000000 3000000000)
+    [ "$1" -lt 1000000000 ] && full=1
+  fi
+  set -- $(drive_of "$HOME")
+  if [ -n "$1" ] && [ "$2" != "$src_m" ]; then
+    [ -n "$figures" ] && figures="$figures; "
+    figures="$figures$(gb_text "$1") free on the drive of your home folder ($HOME)"
+    l=$(room_level "$1" 10000000000 3000000000); [ "$l" -gt "$level" ] && level=$l
+    [ "$1" -lt 1000000000 ] && full=1
+  fi
+}
 fail() {
   say ''
   say "Step $1 did not work: $2."
-  say 'Nothing after it was done.'
-  say 'What to do: read the lines above to see what went wrong. Then start setupcheck again to see what is still missing.'
-  say "You can also show this to an AI assistant: the whole record is in the file $LOG"
+  say 'Everything before it is done and kept.'
+  sleep 1
+  room_figures
+  if [ "$full" = 1 ] || tail -c 20000 "$LOG" 2>/dev/null | grep -qiE 'No space left on device|Disk quota exceeded|There is not enough space on the disk|not enough space'; then
+    say 'This computer has run out of disk space: that is why this step failed.'
+    [ -n "$figures" ] && say 'Free disk space now: '"$figures"'.'
+    say 'What to do:'
+    say '  1. Free up space: empty the bin (the Trash on a Mac, the Recycle Bin on Windows) and remove large files you no longer need, such as old downloads or videos.'
+    say '  2. Or choose a folder on a drive with more room: start setupcheck again and choose that folder when it asks.'
+    say '  3. On a virtual machine: give it a bigger disk in the virtual machine program'\''s settings (that program'\''s help says how to make the system use the new space).'
+  elif [ -n "$figures" ]; then
+    say 'Free disk space now: '"$figures"'.'
+  fi
+  say 'Start setupcheck again at any time: it checks this computer and carries on from what is still missing.'
+  say 'For help, show this file to an AI assistant, or attach it to a report on SolidCraft'\''s Issues page (https://github.com/tangency-labs/solidcraft/issues):'
+  say "$LOG"
   close_window
   exit 3
 }
@@ -37,25 +68,47 @@ refresh_path() {
   hash -r
 }
 
+last_check() {
+  '/home/claude/setup-checker/target/release/setupcheck' '/home/claude/setup-checker/apps/solidcraft.toml' '--check-only' '--source-folder' '/tmp/setupcheck-sample-src' '--out' "$HERE"
+}
+stop_here() {
+  # The person chose not to download the code: not a failed step.
+  say 'The code was not downloaded. SolidCraft cannot be built without it. When you are ready, start setupcheck again: it carries on from here.'
+  last_check
+  close_window
+  exit 4
+}
+gb_text() { awk -v b="$1" 'BEGIN { g = b / 1e9; if (g < 10) printf "%.1f GB", g; else printf "%.0f GB", g }'; }
 refresh_path
 built=''
 if [ "${SETUPCHECK_STARTED_BY_CHECKER:-}" != 1 ]; then
 say 'This is the "get ready" script for SolidCraft, made by setupcheck for this computer.'
-say 'It will do these 5 steps, in this order:'
+say 'It will do these 4 steps, in this order:'
 say '  1. Signing in to GitHub'
 say '  2. Installing Rust 1.99.1 (the exact version SolidCraft asks for)'
 say '  3. Making your own public copy of SolidCraft on GitHub and downloading its code'
-say '  4. Installing Trunk (web build tool)'
-say '  5. Building SolidCraft'
+say '  4. Building SolidCraft'
 say 'Some steps ask for your computer'\''s own password. Nothing shows on the screen while you type it; that is normal. Type it and press Enter.'
 say 'Some steps take a long time and print many lines. That is normal.'
+room_figures
+if [ "$level" = 2 ]; then
+  say 'setupcheck will not start the steps: there is not enough disk space ('"$figures"'). The app'\''s code, Rust and the build together commonly need several GB, and a build that runs out of room stops part-way.'
+  say 'What to do:'
+  say '  1. Free up space: empty the bin (the Trash on a Mac, the Recycle Bin on Windows) and remove large files you no longer need, such as old downloads or videos.'
+  say '  2. Or choose a folder on a drive with more room: start setupcheck again and choose that folder when it asks.'
+  say '  3. On a virtual machine: give it a bigger disk in the virtual machine program'\''s settings (that program'\''s help says how to make the system use the new space).'
+  say 'Then start this script again.'
+  close_window
+  exit 5
+fi
+if [ "$level" = 1 ]; then say 'Warning: there may not be enough disk space: '"$figures"'. The app'\''s code, Rust and the build together commonly need several GB, and a build that runs out of room stops part-way.'; fi
 echo
 read -r -p 'Press Enter to start, or close this window to cancel. ' _ < /dev/tty
 fi
 
 # ---- step 1
 say ''
-say 'Step 1 of 5: signing in to GitHub'
+say 'Step 1 of 4: signing in to GitHub'
 say 'What it is: Signing in links the GitHub command tool on this computer to your account on GitHub.'
 say 'Why: Without it, GitHub will not make your copy of the app or accept your fixes.'
 say 'It takes a few minutes.'
@@ -67,38 +120,43 @@ refresh_path
 
 # ---- step 2
 say ''
-say 'Step 2 of 5: installing Rust 1.99.1 (the exact version SolidCraft asks for)'
+say 'Step 2 of 4: installing Rust 1.99.1 (the exact version SolidCraft asks for)'
 say 'What it is: This is the one exact version of Rust that SolidCraft asks for (a "pinned" version).'
 say 'Why: Without it, the first build of the app stops to download it first, which adds several minutes. Nothing else goes wrong.'
 say 'It takes about 2 to 10 minutes.'
 say 'What is normal: It downloads parts of Rust from the internet (often a few hundred megabytes). It usually takes 2 to 10 minutes. Lines showing the download progress appear; that is normal. It asks no questions.'
-'rustup' 'toolchain' 'install' '1.99.1' '--profile' 'minimal' '--component' 'rustfmt,clippy' '--target' 'wasm32-unknown-unknown' || fail 2 'installing Rust 1.99.1 (the exact version SolidCraft asks for)'
+'rustup' 'toolchain' 'install' '1.99.1' '--profile' 'minimal' '--component' 'rustfmt,clippy' || fail 2 'installing Rust 1.99.1 (the exact version SolidCraft asks for)'
 refresh_path
 
 # ---- step 3
 say ''
-say 'Step 3 of 5: making your own public copy of SolidCraft on GitHub and downloading its code'
+say 'Step 3 of 4: making your own public copy of SolidCraft on GitHub and downloading its code'
 say 'What it is: SolidCraft'\''s code, downloaded to this computer (a "clone") from your own copy on GitHub.'
 say 'Why: Without it, there is nothing for you or your assistant to change, build or try.'
 say 'It takes from under a minute to several minutes.'
 say 'This makes a public copy of SolidCraft under your GitHub account (if you have none yet) and downloads the code.'
-say 'What is normal: It makes your own copy of the app on GitHub (a "fork") if you do not have one yet. Then it downloads the code to this computer (a "clone"), into a new folder named after the app. It asks no questions. It takes from under a minute to several minutes, depending on the size of the app and your internet connection. Lines such as "Cloning into" and "Receiving objects" show the progress; that is normal.'
-mkdir -p '/tmp/setupcheck-sample-src' && ( cd '/tmp/setupcheck-sample-src' && 'gh' 'repo' 'fork' 'tangency-labs/solidcraft' '--clone' ) || fail 3 'making your own public copy of SolidCraft on GitHub and downloading its code'
+say 'What is normal: It makes your own copy of the app on GitHub (a "fork") if you do not have one yet. Then it downloads the code to this computer (a "clone"), into a new folder named after the app. It downloads the current version of every file and the list of past changes, not every old version of every file, so the download is much smaller; nothing is lost, as older versions are fetched later if they are ever needed. It asks no questions. It takes from under a minute to many minutes, depending on the size of the app and your internet connection. Lines such as "Receiving objects: 45%" count up while the code comes down; that is normal.'
+d='/tmp/setupcheck-sample-src'
+while [ ! -d "$d" ]; do d="$(dirname "$d")"; done
+free_kb="$(df -Pk "$d" 2>/dev/null | awk 'NR==2 {print $4}')"
+size_kb="$(gh api 'repos/tangency-labs/solidcraft' --jq .size 2>/dev/null)"
+case "$free_kb" in ''|*[!0-9]*) free_b='' ;; *) free_b=$((free_kb * 1024)); free_text="$(gb_text "$free_b")" ;; esac
+case "$size_kb" in ''|*[!0-9]*) size_b='' ;; *) size_b=$((size_kb * 1024)); size_text="$(gb_text "$size_b")" ;; esac
+say 'SolidCraft'\''s code will go in /tmp/setupcheck-sample-src/solidcraft.'
+if [ -n "$free_b" ]; then say 'The drive of that folder has '"$free_text"' free now.'; else say 'How much space is free on that drive could not be found out.'; fi
+if [ -n "$size_b" ]; then say 'The download is up to about '"$size_text"': that is the size of SolidCraft'\''s code on GitHub. It is usually less, because only the current version of each file comes down.'; else say 'How big SolidCraft'\''s code is could not be found out from GitHub, so the size of the download is not known.'; fi
+say 'Building SolidCraft needs a good deal more room than the code itself.'
+need_b=0
+if [ -n "$size_b" ] && [ "$size_b" -gt "$need_b" ]; then need_b=$size_b; fi
+if [ -n "$free_b" ] && [ "$need_b" -gt 0 ] && [ "$free_b" -lt "$need_b" ]; then need_text="$(gb_text "$need_b")"; say 'There may not be enough room: the drive has '"$free_text"' free, and SolidCraft needs about '"$need_text"'.'; fi
+read -r -p 'Download SolidCraft'\''s code now? Type yes and press Enter to download it, or just press Enter to stop here: ' download < /dev/tty
+case "$download" in yes|y|YES|Yes) ;; *) stop_here ;; esac
+mkdir -p '/tmp/setupcheck-sample-src' && ( cd '/tmp/setupcheck-sample-src' && 'gh' 'repo' 'fork' 'tangency-labs/solidcraft' '--clone' '--' '--filter=blob:none' '--progress' ) || fail 3 'making your own public copy of SolidCraft on GitHub and downloading its code'
 refresh_path
 
 # ---- step 4
 say ''
-say 'Step 4 of 5: installing Trunk (web build tool)'
-say 'What it is: Trunk (web build tool) is a tool that SolidCraft uses.'
-say 'Why: Builds the optional web version of SolidCraft.'
-say 'It takes about 5 to 20 minutes.'
-say 'What is normal: It downloads the tool'\''s code and builds it on this computer. This can take 5 to 20 minutes. Many lines starting with "Compiling" scroll past, and the computer may be busy and its fan loud. That is normal. It asks no questions.'
-'cargo' 'install' 'trunk' '--locked' || fail 4 'installing Trunk (web build tool)'
-refresh_path
-
-# ---- step 5
-say ''
-say 'Step 5 of 5: building SolidCraft'
+say 'Step 4 of 4: building SolidCraft'
 say 'What it is: Building turns SolidCraft'\''s code into a program on this computer.'
 say 'Why: Without a build that works, you cannot try SolidCraft or check that your changes work.'
 say 'It takes from about 5 minutes to more than an hour.'
@@ -107,7 +165,7 @@ read -r -p 'Build SolidCraft now? It can take from about 5 minutes to more than 
 case "$build" in
   yes|y|YES|Yes)
     start=$SECONDS
-    ( cd '/tmp/setupcheck-sample-src/solidcraft' && 'cargo' 'build' '--release' '-p' 'solidcraft' ) || fail 5 'building SolidCraft'
+    ( cd '/tmp/setupcheck-sample-src/solidcraft' && 'cargo' 'build' '--release' '-p' 'solidcraft' ) || fail 4 'building SolidCraft'
     built=1
     mins=$(( (SECONDS - start) / 60 ))
     say "The build worked. It took about $mins minutes."
@@ -118,7 +176,7 @@ refresh_path
 
 say ''
 say 'All steps are done. setupcheck now checks this computer again, so you can see the new result.'
-'/home/claude/setup-checker/target/release/setupcheck' '/home/claude/setup-checker/apps/solidcraft.toml' '--check-only' '--source-folder' '/tmp/setupcheck-sample-src' '--out' "$HERE"
+last_check
 result=$?
 if [ "$built" = 1 ]; then
   say ''
@@ -126,7 +184,7 @@ if [ "$built" = 1 ]; then
   read -r -p 'Start SolidCraft now? Type yes and press Enter to start it, or just press Enter to leave it: ' startapp < /dev/tty
   case "$startapp" in
     yes|y|YES|Yes)
-      ( cd '/tmp/setupcheck-sample-src/solidcraft' && 'cargo' 'run' '--release' '-p' 'solidcraft' '--' '--sample' ) || say 'SolidCraft stopped with an error. The lines above say what went wrong.' ;;
+      ( cd '/tmp/setupcheck-sample-src/solidcraft' && 'cargo' 'run' '--release' '-p' 'solidcraft' '--' '--sample' ) || { say 'SolidCraft stopped with an error. For help, show this file to an AI assistant, or attach it to a report on SolidCraft'\''s Issues page (https://github.com/tangency-labs/solidcraft/issues):'; say "$LOG"; } ;;
   esac
 fi
 close_window

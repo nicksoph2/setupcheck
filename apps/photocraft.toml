@@ -56,8 +56,10 @@ minimum = "1.95"
 # docs/development.md: rustup installs it, with the web target, on first use.
 pinned = "1.100.0"
 components = ["clippy", "rustfmt"]
-targets = ["wasm32-unknown-unknown"]
-optional_targets = []
+# The pinned Rust lists the web-browser target (wasm32-unknown-unknown). It is only for the
+# web build, and Rust fetches it by itself if it is ever needed, so it is not asked for here.
+targets = []
+optional_targets = ["wasm32-unknown-unknown"]
 
 [[tools]]
 id = "trunk"

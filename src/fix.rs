@@ -41,6 +41,7 @@ pub fn offer_fixes(sys: &dyn System, report: &Report, only: Option<&str>) -> Fix
         )],
         ..Default::default()
     };
+    // Only what is needed: optional items are never offered.
     let todo: Vec<_> = items_in_order(&report.groups)
         .into_iter()
         .filter(|i| only.is_none_or(|id| i.id == id))
@@ -96,8 +97,15 @@ pub fn offer_fixes(sys: &dyn System, report: &Report, only: Option<&str>) -> Fix
             if cmd.asks_for_password {
                 sys.say("  The password is asked for by your computer, not by this checker. The checker does not see it or keep it.");
             }
+            if cmd.installer == Installer::GhFork {
+                for line in download_lines(sys, report, cmd) {
+                    sys.say(&format!("  {line}"));
+                }
+            }
             let question = match cmd.installer {
-                Installer::GhFork => "  Make your copy and download the code now?".to_string(),
+                Installer::GhFork => {
+                    format!("  {}", crate::script::download_question(&report.app.name))
+                }
                 Installer::CargoBuild => format!("  Build {} now?", report.app.name),
                 _ => format!("  Install {} now?", item.name),
             };
@@ -133,6 +141,24 @@ pub fn offer_fixes(sys: &dyn System, report: &Report, only: Option<&str>) -> Fix
                     "It did not finish. The lines printed above say what went wrong.".to_string()
                 };
                 sys.say(&format!("  {result}"));
+                if !ok {
+                    // The output went to the window, not to setupcheck: the free
+                    // space now tells whether the disk is full.
+                    let (figures, full) = crate::checks::room_now(
+                        sys,
+                        cmd.run_in.as_deref().or(report.source_folder.as_deref()),
+                    );
+                    if full {
+                        for (k, line) in crate::script::out_of_space_lines().iter().enumerate() {
+                            sys.say(&format!("  {line}"));
+                            if k == 0 && !figures.is_empty() {
+                                sys.say(&format!("  {}", crate::script::free_now_line(&figures)));
+                            }
+                        }
+                    } else if !figures.is_empty() {
+                        sys.say(&format!("  {}", crate::script::free_now_line(&figures)));
+                    }
+                }
                 out.log.push(format!(
                     "{} {}: ran \"{}\": {result}",
                     now_utc(),
@@ -147,6 +173,14 @@ pub fn offer_fixes(sys: &dyn System, report: &Report, only: Option<&str>) -> Fix
                     item.name,
                     cmd.text
                 ));
+                if cmd.installer == Installer::GhFork {
+                    // Everything after the download needs the code: stop here.
+                    sys.say(&format!(
+                        "  {}",
+                        crate::script::download_no_words(&report.app.name)
+                    ));
+                    break;
+                }
             }
         } else if let Some(cmd) = fix.command.as_ref().or(fix.do_it_yourself.as_ref()) {
             sys.say("  This is one for you to do yourself, in another terminal window:");
@@ -188,6 +222,41 @@ pub fn offer_fixes(sys: &dyn System, report: &Report, only: Option<&str>) -> Fix
     out
 }
 
+/// What is said before the download: where it goes, the free space now, how big
+/// the code is on GitHub, the room the build needs, and a warning when short.
+fn download_lines(
+    sys: &dyn System,
+    report: &Report,
+    cmd: &crate::install::InstallCommand,
+) -> Vec<String> {
+    let app = &report.app.name;
+    let folder = cmd.run_in.clone().unwrap_or_default();
+    let target = report
+        .build_command
+        .as_ref()
+        .and_then(|b| b.run_in.clone())
+        .unwrap_or_else(|| folder.clone());
+    let free = crate::platform::free_disk_bytes(sys, Some(&folder));
+    let size = report.code_size_kb.map(|k| k * 1024);
+    let gb = crate::platform::gb_text;
+    let mut v = crate::script::download_words(
+        app,
+        &target,
+        free.map(gb).as_deref(),
+        size.map(gb).as_deref(),
+        report.disk_gb,
+    );
+    let need = size
+        .unwrap_or(0)
+        .max(report.disk_gb.map(|g| (g * 1e9) as u64).unwrap_or(0));
+    if let Some(f) = free {
+        if need > 0 && f < need {
+            v.push(crate::script::short_of_room_words(app, &gb(f), &gb(need)));
+        }
+    }
+    v
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -199,6 +268,21 @@ mod tests {
 
     fn sample() -> crate::appfile::AppFile {
         parse(SAMPLE).unwrap()
+    }
+
+    #[test]
+    fn optional_items_are_never_offered() {
+        let mut s = healthy(OsKind::Linux);
+        s.commands.remove("trunk --version");
+        s.commands.remove("node --version");
+        let r = run_checks(&s, &sample(), &Options::default());
+        s.answer(false);
+        s.answer(false);
+        offer_fixes(&s, &r, None);
+        let q = s.questions.borrow();
+        assert!(q.iter().any(|x| x.contains("Node.js")), "{q:?}");
+        assert!(!q.iter().any(|x| x.contains("Trunk")), "{q:?}");
+        assert!(!s.said.borrow().iter().any(|l| l.contains("Trunk")));
     }
 
     #[test]
@@ -253,22 +337,22 @@ mod tests {
     #[test]
     fn install_then_recheck_shows_it_ready() {
         let mut s = healthy(OsKind::Macos);
-        s.commands.remove("trunk --version");
+        s.commands.remove("node --version");
         s.after_install.insert(
-            "cargo install trunk --locked".into(),
-            vec![("trunk --version".into(), ok("trunk 0.21.4\n"))],
+            "brew install node".into(),
+            vec![("node --version".into(), ok("v24.13.0\n"))],
         );
         let app = sample();
         let before = run_checks(&s, &app, &Options::default());
         assert!(before
             .items()
-            .any(|i| i.id == "tool-trunk" && i.status != Status::Ready));
+            .any(|i| i.id == "tool-node" && i.status != Status::Ready));
         s.answer(true);
         offer_fixes(&s, &before, None);
         let after = run_checks(&s, &app, &Options::default());
         assert!(after
             .items()
-            .any(|i| i.id == "tool-trunk" && i.status == Status::Ready));
+            .any(|i| i.id == "tool-node" && i.status == Status::Ready));
     }
 
     #[test]
@@ -339,7 +423,8 @@ mod tests {
                 *s.ran_visible_in.borrow(),
                 vec![(
                     projects(os),
-                    "gh repo fork example/demo --clone".to_string()
+                    "gh repo fork example/demo --clone -- --filter=blob:none --progress"
+                        .to_string()
                 )],
                 "{os:?}"
             );
@@ -351,11 +436,90 @@ mod tests {
                 .questions
                 .borrow()
                 .iter()
-                .any(|q| q.contains("Make your copy and download"));
+                .any(|q| q.contains("Download Demo's code now?"));
             assert!(asked_after && explained < said.len());
-            assert!(log
-                .iter()
-                .any(|l| l.contains("gh repo fork example/demo --clone")));
+            assert!(log.iter().any(|l| l
+                .contains("gh repo fork example/demo --clone -- --filter=blob:none --progress")));
+        }
+    }
+
+    #[test]
+    fn the_download_says_where_how_much_room_and_how_big_before_asking() {
+        // Linux: 400 GB free (healthy), size known: 1.5 GB on GitHub; disk_gb 10.
+        let mut s = healthy(OsKind::Linux);
+        s.cmd("gh api repos/example/demo --jq .size", ok("1464844\n"));
+        let r = run_checks(
+            &s,
+            &sample(),
+            &Options {
+                source_folder: Some("/home/sam/Projects".into()),
+                ..Options::default()
+            },
+        );
+        assert_eq!(r.code_size_kb, Some(1_464_844));
+        s.answer(false);
+        offer_fixes(&s, &r, None);
+        let said = s.said.borrow().join("\n");
+        for line in [
+            "  Demo's code will go in /home/sam/Projects/demo.",
+            "  The drive of that folder has 410 GB free now.",
+            "  The download is up to about 1.5 GB: that is the size of Demo's code on GitHub. It is usually less, because only the current version of each file comes down.",
+            "  Building Demo needs a good deal more room than the code itself: the app file says to allow about 10 GB in all.",
+            "  The code was not downloaded. Demo cannot be built without it. When you are ready, start setupcheck again: it carries on from here.",
+        ] {
+            assert!(said.contains(line), "missing {line}\n{said}");
+        }
+        assert!(!said.contains("There may not be enough room"));
+        assert!(s
+            .questions
+            .borrow()
+            .iter()
+            .any(|q| q == "  Download Demo's code now?"));
+        assert!(s.ran_visible_in.borrow().is_empty());
+
+        // Size not known, and too little room for the 10 GB the app file asks.
+        let mut s = healthy(OsKind::Linux);
+        s.cmd(
+            "df -Pk /home/sam",
+            ok("Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/sda1 50000000 45000000 5000000 90% /\n"),
+        );
+        let r = run_checks(
+            &s,
+            &sample(),
+            &Options {
+                source_folder: Some("/home/sam/Projects".into()),
+                ..Options::default()
+            },
+        );
+        assert_eq!(r.code_size_kb, None);
+        s.answer(false);
+        offer_fixes(&s, &r, None);
+        let said = s.said.borrow().join("\n");
+        assert!(said.contains("  How big Demo's code is could not be found out from GitHub, so the size of the download is not known."), "{said}");
+        assert!(said.contains("  There may not be enough room: the drive has 5.1 GB free, and Demo needs about 10 GB."), "{said}");
+    }
+
+    #[test]
+    fn a_failed_step_says_when_the_disk_is_full() {
+        // A build that fails on a full disk (the output went to the window).
+        let full = "Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/sda1 50000000 49500000 500000 99% /\n";
+        for (df, out_of_space) in [(full, true), ("", false)] {
+            let mut s = healthy(OsKind::Linux);
+            s.commands.remove("node --version");
+            if out_of_space {
+                s.cmd("df -Pk /home/sam", ok(df));
+            }
+            s.visible_fails.insert("sudo apt-get install nodejs".into());
+            let r = run_checks(&s, &sample(), &Options::default());
+            s.answer(true);
+            offer_fixes(&s, &r, None);
+            let said = s.said.borrow().join("\n");
+            if out_of_space {
+                assert!(said.contains("  This computer has run out of disk space: that is why this step failed.\n  Free disk space now: 0.5 GB free on the drive of your home folder (/home/sam).\n  What to do:"), "{said}");
+            } else {
+                assert!(!said.contains("run out of disk space"));
+                assert!(said.contains("  Free disk space now: 410 GB free on the drive of your home folder (/home/sam)."), "{said}");
+            }
         }
     }
 

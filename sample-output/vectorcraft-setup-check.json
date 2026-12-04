@@ -1,12 +1,12 @@
 {
   "results_format": 1,
   "checker_version": "0.0.1-alpha",
-  "checked_at": "2026-12-04T14:53:49Z",
+  "checked_at": "2026-12-04T16:26:18Z",
   "ready": false,
   "headline": "2 things to fix",
   "counts": {
     "ready": 17,
-    "needs_attention": 5,
+    "needs_attention": 3,
     "missing": 2
   },
   "app": {
@@ -89,7 +89,7 @@
       "item_id": "source-code",
       "name": "VectorCraft's source code",
       "what_to_do": "Make your own public copy of VectorCraft on GitHub (a \"fork\") and download the code to this computer (a \"clone\"), into /tmp/setupcheck-sample-src/vectorcraft. The copy on GitHub is public, like the app itself. Sign in to GitHub first: you must be signed in before your copy can be made.",
-      "command": "mkdir -p \"/tmp/setupcheck-sample-src\"\ncd \"/tmp/setupcheck-sample-src\"\ngh repo fork storytold/vectorcraft --clone",
+      "command": "mkdir -p \"/tmp/setupcheck-sample-src\"\ncd \"/tmp/setupcheck-sample-src\"\ngh repo fork storytold/vectorcraft --clone -- --filter=blob:none --progress",
       "optional": false
     },
     {
@@ -99,9 +99,11 @@
       "what_to_do": "The code must be downloaded before VectorCraft can be built. Nothing to type here.",
       "command": null,
       "optional": false
-    },
+    }
+  ],
+  "optional_extras": [
     {
-      "number": 5,
+      "number": 1,
       "item_id": "rust-target-wasm32-unknown-unknown",
       "name": "Rust support for web browsers (wasm32-unknown-unknown)",
       "what_to_do": "Add this to Rust.",
@@ -109,7 +111,7 @@
       "optional": true
     },
     {
-      "number": 6,
+      "number": 2,
       "item_id": "tool-trunk",
       "name": "Trunk (web build tool)",
       "what_to_do": "Install Trunk (web build tool).",
@@ -153,6 +155,10 @@
       }
     ]
   },
+  "code_size_kb": null,
+  "disk_gb": null,
+  "disk_low": null,
+  "disk_too_low": false,
   "script": {
     "status": "script",
     "file_name": "Get ready for VectorCraft.sh",
@@ -202,30 +208,10 @@
         "why": "Without it, there is nothing for you or your assistant to change, build or try.",
         "how_long": "from under a minute to several minutes",
         "asks": "Nothing.",
-        "command": "mkdir -p \"/tmp/setupcheck-sample-src\"\ncd \"/tmp/setupcheck-sample-src\"\ngh repo fork storytold/vectorcraft --clone"
+        "command": "mkdir -p \"/tmp/setupcheck-sample-src\"\ncd \"/tmp/setupcheck-sample-src\"\ngh repo fork storytold/vectorcraft --clone -- --filter=blob:none --progress"
       },
       {
         "number": 5,
-        "item_id": "rust-target-wasm32-unknown-unknown",
-        "title": "installing Rust support for web browsers (wasm32-unknown-unknown)",
-        "what": "Support in Rust for building programs for another kind of system (a \"target\"), here wasm32-unknown-unknown.",
-        "why": "Without it, only the optional version of VectorCraft for web browsers (wasm32-unknown-unknown) cannot be built; the normal app is not affected.",
-        "how_long": "about 2 to 10 minutes",
-        "asks": "Nothing.",
-        "command": "rustup target add wasm32-unknown-unknown"
-      },
-      {
-        "number": 6,
-        "item_id": "tool-trunk",
-        "title": "installing Trunk (web build tool)",
-        "what": "Trunk (web build tool) is a tool that VectorCraft uses.",
-        "why": "Builds the optional web version of VectorCraft.",
-        "how_long": "about 5 to 20 minutes",
-        "asks": "Nothing.",
-        "command": "cargo install trunk --locked"
-      },
-      {
-        "number": 7,
         "item_id": "build",
         "title": "building VectorCraft",
         "what": "Building turns VectorCraft's code into a program on this computer.",
@@ -269,7 +255,7 @@
           "what": "Free disk space is how much room is left on the drive where the app's code will be kept.",
           "why": "Without enough free space, downloading or building the app stops part way with an error.",
           "status": "ready",
-          "found": "55 GB free on the drive of /tmp/setupcheck-sample-src. The app file does not say how much is needed.",
+          "found": "54 GB free on the drive of /tmp/setupcheck-sample-src. The app file does not say how much is needed.",
           "optional": false,
           "fix": null
         },
@@ -630,7 +616,7 @@
           "what": "The folder on this computer where VectorCraft's code will be kept, in a folder of its own.",
           "why": "Without it, the checker does not know where to put VectorCraft's code.",
           "status": "ready",
-          "found": "/tmp/setupcheck-sample-src (it does not exist yet; it will be made when the code is downloaded).",
+          "found": "/tmp/setupcheck-sample-src (it does not exist yet; it will be made when the code is downloaded). Its drive has 54 GB free.",
           "optional": false,
           "fix": null
         },
@@ -653,7 +639,7 @@
             ],
             "what_happens": "The first line makes the folder (if it already exists, nothing happens). The second line moves the terminal window into it. The third line makes your own copy of the app on GitHub (a \"fork\") if you do not have one yet, then downloads the code to this computer (a \"clone\"), into a new folder named after the app. It asks no questions. It takes from under a minute to several minutes, depending on the size of the app and your internet connection. Lines such as \"Cloning into\" and \"Receiving objects\" show the progress; that is normal.",
             "how_to_tell": "It has worked when it says that it cloned your copy (for example \"Cloned fork\") and no line starts with \"error\" or \"failed\". Then check again: copy the command under \"Check again\" and run it in a terminal window. This item then shows \"Ready\".",
-            "command": "mkdir -p \"/tmp/setupcheck-sample-src\"\ncd \"/tmp/setupcheck-sample-src\"\ngh repo fork storytold/vectorcraft --clone",
+            "command": "mkdir -p \"/tmp/setupcheck-sample-src\"\ncd \"/tmp/setupcheck-sample-src\"\ngh repo fork storytold/vectorcraft --clone -- --filter=blob:none --progress",
             "more_commands": [
               {
                 "label": "Check again",
@@ -662,7 +648,7 @@
             ],
             "covered_by": null,
             "install": null,
-            "do_it_yourself": "mkdir -p \"/tmp/setupcheck-sample-src\"\ncd \"/tmp/setupcheck-sample-src\"\ngh repo fork storytold/vectorcraft --clone",
+            "do_it_yourself": "mkdir -p \"/tmp/setupcheck-sample-src\"\ncd \"/tmp/setupcheck-sample-src\"\ngh repo fork storytold/vectorcraft --clone -- --filter=blob:none --progress",
             "link": null
           }
         }

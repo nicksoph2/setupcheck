@@ -42,7 +42,7 @@ footer { margin-top: 40px; font-size: 0.9em; color: #666; }
 <body>
 <main>
 <header class="summary notready"><h1>1 thing to fix</h1>
-<p>This page shows whether this computer is set up to build <strong>SolidCraft</strong>, and what to do for anything that is not. 17 ready, 8 need attention, 1 missing.</p>
+<p>This page shows whether this computer is set up to build <strong>SolidCraft</strong>, and what to do for anything that is not. 17 ready, 6 need attention, 1 missing.</p>
 <p class="muted">"Missing" means it is needed before the app can be built. "Needs attention" is worth doing, but does not stop a build.</p>
 <p>This check used the app file from <code>/home/claude/setup-checker/apps/solidcraft.toml</code>.</p>
 <p><strong>Your fixes will be sent as:</strong></p><ul>
@@ -75,13 +75,11 @@ footer { margin-top: 40px; font-size: 0.9em; color: #666; }
 <ol class="next">
 <li><strong>Signing in to GitHub</strong><p><strong>What it is:</strong> Signing in links the GitHub command tool on this computer to your account on GitHub.</p><p><strong>Why it is needed:</strong> Without it, GitHub will not make your copy of the app or accept your fixes.</p><p><strong>How long:</strong> a few minutes.</p><p><strong>What it asks you for:</strong> You finish the sign-in yourself in your web browser: you need a GitHub account (make one at https://github.com/signup if you have none).</p><p class="label">The command it runs</p><pre class="cmd">gh auth login --web --git-protocol https</pre>
 </li>
-<li><strong>Installing Rust 1.99.1 (the exact version SolidCraft asks for)</strong><p><strong>What it is:</strong> This is the one exact version of Rust that SolidCraft asks for (a &quot;pinned&quot; version).</p><p><strong>Why it is needed:</strong> Without it, the first build of the app stops to download it first, which adds several minutes. Nothing else goes wrong.</p><p><strong>How long:</strong> about 2 to 10 minutes.</p><p><strong>What it asks you for:</strong> Nothing.</p><p class="label">The command it runs</p><pre class="cmd">rustup toolchain install 1.99.1 --profile minimal --component rustfmt,clippy --target wasm32-unknown-unknown</pre>
+<li><strong>Installing Rust 1.99.1 (the exact version SolidCraft asks for)</strong><p><strong>What it is:</strong> This is the one exact version of Rust that SolidCraft asks for (a &quot;pinned&quot; version).</p><p><strong>Why it is needed:</strong> Without it, the first build of the app stops to download it first, which adds several minutes. Nothing else goes wrong.</p><p><strong>How long:</strong> about 2 to 10 minutes.</p><p><strong>What it asks you for:</strong> Nothing.</p><p class="label">The command it runs</p><pre class="cmd">rustup toolchain install 1.99.1 --profile minimal --component rustfmt,clippy</pre>
 </li>
 <li><strong>Making your own public copy of SolidCraft on GitHub and downloading its code</strong><p><strong>What it is:</strong> SolidCraft&#39;s code, downloaded to this computer (a &quot;clone&quot;) from your own copy on GitHub.</p><p><strong>Why it is needed:</strong> Without it, there is nothing for you or your assistant to change, build or try.</p><p><strong>How long:</strong> from under a minute to several minutes.</p><p><strong>What it asks you for:</strong> Nothing.</p><p class="label">The command it runs</p><pre class="cmd">mkdir -p &quot;/tmp/setupcheck-sample-src&quot;
 cd &quot;/tmp/setupcheck-sample-src&quot;
-gh repo fork tangency-labs/solidcraft --clone</pre>
-</li>
-<li><strong>Installing Trunk (web build tool)</strong><p><strong>What it is:</strong> Trunk (web build tool) is a tool that SolidCraft uses.</p><p><strong>Why it is needed:</strong> Builds the optional web version of SolidCraft.</p><p><strong>How long:</strong> about 5 to 20 minutes.</p><p><strong>What it asks you for:</strong> Nothing.</p><p class="label">The command it runs</p><pre class="cmd">cargo install trunk --locked</pre>
+gh repo fork tangency-labs/solidcraft --clone -- --filter=blob:none --progress</pre>
 </li>
 <li><strong>Building SolidCraft</strong><p><strong>What it is:</strong> Building turns SolidCraft&#39;s code into a program on this computer.</p><p><strong>Why it is needed:</strong> Without a build that works, you cannot try SolidCraft or check that your changes work.</p><p><strong>How long:</strong> from about 5 minutes to more than an hour.</p><p><strong>What it asks you for:</strong> Whether to build now: yes or no. Building can take a long time.</p><p class="label">The command it runs</p><pre class="cmd">cd &quot;/tmp/setupcheck-sample-src/solidcraft&quot;
 cargo build --release -p solidcraft</pre>
@@ -92,15 +90,13 @@ cargo build --release -p solidcraft</pre>
 <ol class="next">
 <li><strong>Signed in to GitHub</strong> — Sign in to GitHub yourself. If you have no GitHub account yet, make one first at https://github.com/signup. The checker never signs in for you and never sees your password. <a href="#item-gh-signed-in">(all the details)</a><pre class="cmd">gh auth login --web --git-protocol https</pre>
 </li>
-<li><strong>Rust 1.99.1 (the exact version SolidCraft asks for)</strong> — Rust&#39;s installer normally fetches this by itself the first time the app is built. Installing it now saves that wait. <a href="#item-rust-pinned">(all the details)</a><pre class="cmd">rustup toolchain install 1.99.1 --profile minimal --component rustfmt,clippy --target wasm32-unknown-unknown</pre>
+<li><strong>Rust 1.99.1 (the exact version SolidCraft asks for)</strong> — Rust&#39;s installer normally fetches this by itself the first time the app is built. Installing it now saves that wait. <a href="#item-rust-pinned">(all the details)</a><pre class="cmd">rustup toolchain install 1.99.1 --profile minimal --component rustfmt,clippy</pre>
 </li>
 <li><strong>SolidCraft&#39;s source code</strong> — Make your own public copy of SolidCraft on GitHub (a &quot;fork&quot;) and download the code to this computer (a &quot;clone&quot;), into /tmp/setupcheck-sample-src/solidcraft. The copy on GitHub is public, like the app itself. Sign in to GitHub first: you must be signed in before your copy can be made. <a href="#item-source-code">(all the details)</a><pre class="cmd">mkdir -p &quot;/tmp/setupcheck-sample-src&quot;
 cd &quot;/tmp/setupcheck-sample-src&quot;
-gh repo fork tangency-labs/solidcraft --clone</pre>
+gh repo fork tangency-labs/solidcraft --clone -- --filter=blob:none --progress</pre>
 </li>
 <li><strong>Build and try SolidCraft</strong> — The code must be downloaded before SolidCraft can be built. Nothing to type here. <a href="#item-build">(all the details)</a></li>
-<li><strong>Trunk (web build tool)</strong> <span class="muted">(optional)</span> — Install Trunk (web build tool). <a href="#item-tool-trunk">(all the details)</a><pre class="cmd">cargo install trunk --locked</pre>
-</li>
 </ol>
 <p class="label">Check again</p><p>When you have done these, check again with this command:</p>
 <pre class="cmd">/home/claude/setup-checker/target/release/setupcheck /home/claude/setup-checker/apps/solidcraft.toml --source-folder /tmp/setupcheck-sample-src</pre>
@@ -117,7 +113,7 @@ gh repo fork tangency-labs/solidcraft --clone</pre>
 <li><a href="https://github.com/tangency-labs/solidcore">https://github.com/tangency-labs/solidcore</a> — A read-only mirror of the solidcore kernel. Not needed to build; do not open pull requests there.</li>
 </ul>
 <h3>This computer</h3>
-<ul><li>System: Ubuntu 24.04.5 LTS</li><li>Chip: Intel or AMD, 64-bit (x86_64)</li><li>Checked at: 4 December 2026, 14:53 (UTC)</li></ul>
+<ul><li>System: Ubuntu 24.04.5 LTS</li><li>Chip: Intel or AMD, 64-bit (x86_64)</li><li>Checked at: 4 December 2026, 16:26 (UTC)</li></ul>
 <h3>Your computer</h3>
 <div class="card ready" id="item-operating-system"><h3><span>Operating system</span><span class="badge ready">Ready</span></h3>
 <p><strong>What it is:</strong> The operating system is the main program that runs this computer (Windows, macOS or Linux).</p>
@@ -132,7 +128,7 @@ gh repo fork tangency-labs/solidcraft --clone</pre>
 <div class="card ready" id="item-disk-space"><h3><span>Free disk space</span><span class="badge ready">Ready</span></h3>
 <p><strong>What it is:</strong> Free disk space is how much room is left on the drive where the app&#39;s code will be kept.</p>
 <p><strong>Why it is needed:</strong> Without enough free space, downloading or building the app stops part way with an error.</p>
-<p class="found"><strong>What was found:</strong> 55 GB free on the drive of /tmp/setupcheck-sample-src. The app file does not say how much is needed.</p>
+<p class="found"><strong>What was found:</strong> 54 GB free on the drive of /tmp/setupcheck-sample-src. The app file does not say how much is needed.</p>
 </div>
 <div class="card ready" id="item-memory"><h3><span>Memory</span><span class="badge ready">Ready</span></h3>
 <p><strong>What it is:</strong> Memory (RAM) is the computer&#39;s working space while programs run.</p>
@@ -215,7 +211,7 @@ gh repo fork tangency-labs/solidcraft --clone</pre>
 <li>Wait until it has finished: the line you can type on comes back at the bottom of the window.</li>
 </ol>
 <p class="label">Command to copy</p>
-<pre class="cmd">rustup toolchain install 1.99.1 --profile minimal --component rustfmt,clippy --target wasm32-unknown-unknown</pre>
+<pre class="cmd">rustup toolchain install 1.99.1 --profile minimal --component rustfmt,clippy</pre>
 <p class="label">What will happen</p><p>It downloads parts of Rust from the internet (often a few hundred megabytes). It usually takes 2 to 10 minutes. Lines showing the download progress appear; that is normal. It asks no questions.</p>
 <p class="label">How to tell it worked</p><p>It has worked when the line you can type on comes back and no line starts with &quot;error&quot;. Then check again: copy the command under &quot;Check again&quot; and run it in a terminal window. This item then shows &quot;Ready&quot;.</p>
 <p class="label">Check again</p>
@@ -242,36 +238,6 @@ gh repo fork tangency-labs/solidcraft --clone</pre>
 <li>Nothing to do here. Do the step for Rust 1.99.1 instead.</li>
 </ol>
 <p class="label">How to tell it worked</p><p>When you have done the steps above, check again: copy the command under &quot;Check again&quot; and run it in a terminal window. This item then shows &quot;Ready&quot;.</p>
-<p class="label">Check again</p>
-<pre class="cmd">/home/claude/setup-checker/target/release/setupcheck /home/claude/setup-checker/apps/solidcraft.toml --source-folder /tmp/setupcheck-sample-src</pre>
-</div></div>
-<div class="card needs-attention" id="item-rust-target-wasm32-unknown-unknown"><h3><span>Rust support for web browsers (wasm32-unknown-unknown)</span><span class="badge needs-attention">Needs attention</span></h3>
-<p><strong>What it is:</strong> Support in Rust for building programs for another kind of system (a &quot;target&quot;), here wasm32-unknown-unknown.</p>
-<p><strong>Why it is needed:</strong> Without it, building SolidCraft stops with an error, because it is also built for web browsers (wasm32-unknown-unknown).</p>
-<p class="found"><strong>What was found:</strong> This comes with Rust 1.99.1 (see that item).</p>
-<div class="todo"><p class="label">What to do</p><p>Nothing to do here. This is installed together with Rust 1.99.1.</p>
-<ol>
-<li>Nothing to do here. Do the step for Rust 1.99.1 instead.</li>
-</ol>
-<p class="label">How to tell it worked</p><p>When you have done the steps above, check again: copy the command under &quot;Check again&quot; and run it in a terminal window. This item then shows &quot;Ready&quot;.</p>
-<p class="label">Check again</p>
-<pre class="cmd">/home/claude/setup-checker/target/release/setupcheck /home/claude/setup-checker/apps/solidcraft.toml --source-folder /tmp/setupcheck-sample-src</pre>
-</div></div>
-<div class="card needs-attention" id="item-tool-trunk"><h3><span>Trunk (web build tool) <span class="muted">(optional)</span></span><span class="badge needs-attention">Needs attention</span></h3>
-<p><strong>What it is:</strong> Trunk (web build tool) is a tool that SolidCraft uses.</p>
-<p><strong>Why it is needed:</strong> Builds the optional web version of SolidCraft.</p>
-<p class="found"><strong>What was found:</strong> Not found on this computer.</p>
-<div class="todo"><p class="label">What to do</p><p>Install Trunk (web build tool).</p>
-<ol>
-<li>Open a terminal window (how to do this is explained under &quot;How to paste a command&quot;).</li>
-<li>Copy the command under &quot;Command to copy&quot; and paste it into the terminal window.</li>
-<li>Press Enter to run it.</li>
-<li>Wait until it has finished: the line you can type on comes back at the bottom of the window.</li>
-</ol>
-<p class="label">Command to copy</p>
-<pre class="cmd">cargo install trunk --locked</pre>
-<p class="label">What will happen</p><p>It downloads the tool&#39;s code and builds it on this computer. This can take 5 to 20 minutes. Many lines starting with &quot;Compiling&quot; scroll past, and the computer may be busy and its fan loud. That is normal. It asks no questions.</p>
-<p class="label">How to tell it worked</p><p>It has worked when one of the last lines starts with &quot;Installed package&quot; and no line starts with &quot;error&quot;. Then check again: copy the command under &quot;Check again&quot; and run it in a terminal window. This item then shows &quot;Ready&quot;.</p>
 <p class="label">Check again</p>
 <pre class="cmd">/home/claude/setup-checker/target/release/setupcheck /home/claude/setup-checker/apps/solidcraft.toml --source-folder /tmp/setupcheck-sample-src</pre>
 </div></div>
@@ -321,7 +287,7 @@ gh repo fork tangency-labs/solidcraft --clone</pre>
 <p class="label">Command to copy</p>
 <pre class="cmd">mkdir -p &quot;/tmp/setupcheck-sample-src&quot;
 cd &quot;/tmp/setupcheck-sample-src&quot;
-gh repo fork tangency-labs/solidcraft --clone</pre>
+gh repo fork tangency-labs/solidcraft --clone -- --filter=blob:none --progress</pre>
 <p class="label">What will happen</p><p>The first line makes the folder (if it already exists, nothing happens). The second line moves the terminal window into it. The third line makes your own copy of the app on GitHub (a &quot;fork&quot;) if you do not have one yet, then downloads the code to this computer (a &quot;clone&quot;), into a new folder named after the app. It asks no questions. It takes from under a minute to several minutes, depending on the size of the app and your internet connection. Lines such as &quot;Cloning into&quot; and &quot;Receiving objects&quot; show the progress; that is normal.</p>
 <p class="label">How to tell it worked</p><p>It has worked when it says that it cloned your copy (for example &quot;Cloned fork&quot;) and no line starts with &quot;error&quot; or &quot;failed&quot;. Then check again: copy the command under &quot;Check again&quot; and run it in a terminal window. This item then shows &quot;Ready&quot;.</p>
 <p class="label">Check again</p>
@@ -330,7 +296,7 @@ gh repo fork tangency-labs/solidcraft --clone</pre>
 <div class="card ready" id="item-source-folder"><h3><span>Folder for the source code</span><span class="badge ready">Ready</span></h3>
 <p><strong>What it is:</strong> The folder on this computer where SolidCraft&#39;s code will be kept, in a folder of its own.</p>
 <p><strong>Why it is needed:</strong> Without it, the checker does not know where to put SolidCraft&#39;s code.</p>
-<p class="found"><strong>What was found:</strong> /tmp/setupcheck-sample-src (it does not exist yet; it will be made when the code is downloaded).</p>
+<p class="found"><strong>What was found:</strong> /tmp/setupcheck-sample-src (it does not exist yet; it will be made when the code is downloaded). Its drive has 54 GB free.</p>
 </div>
 <h3>Build and try SolidCraft</h3>
 <div class="card needs-attention" id="item-build"><h3><span>Build and try SolidCraft</span><span class="badge needs-attention">Needs attention</span></h3>

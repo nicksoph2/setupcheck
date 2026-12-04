@@ -519,8 +519,24 @@ fn render_bash(report: &Report, plan: &Plan, os: OsKind) -> Result<String, Strin
     s.push_str("exec > >(tee -a \"$LOG\") 2>&1\n\n");
     s.push_str("say() { printf '%s\\n' \"$1\"; }\n");
     s.push_str(&format!("close_window() {{\n  # Started by setupcheck in its own window: setupcheck says the last line.\n  [ \"${{{STARTED_BY_CHECKER}:-}}\" = 1 ] && return 0\n  echo; read -r -p 'Press Enter to close this window.' _ < /dev/tty || true\n}}\n"));
-    s.push_str("fail() {\n  say ''\n  say \"Step $1 did not work: $2.\"\n  say 'Nothing after it was done.'\n  say 'What to do: read the lines above to see what went wrong. Then start setupcheck again to see what is still missing.'\n  say \"You can also show this to an AI assistant: the whole record is in the file $LOG\"\n  close_window\n  exit 3\n}\n");
+    let (kept, again, help) = stop_words(report);
+    s.push_str(&room_functions_bash(report)?);
+    s.push_str(&format!(
+        "fail() {{\n  say ''\n  say \"Step $1 did not work: $2.\"\n  say {}\n{}  say {}\n  say {}\n  say \"$LOG\"\n  close_window\n  exit 3\n}}\n",
+        q(&kept)?,
+        disk_finding_bash()?,
+        q(&again)?,
+        q(&help)?
+    ));
     s.push_str("refresh_path() {\n  # Make tools installed just now usable in this same run.\n  [ -f \"$HOME/.cargo/env\" ] && . \"$HOME/.cargo/env\"\n  for d in \"$HOME/.cargo/bin\" /opt/homebrew/bin /usr/local/bin; do\n    case \":$PATH:\" in *\":$d:\"*) ;; *) [ -d \"$d\" ] && PATH=\"$d:$PATH\" ;; esac\n  done\n  if command -v brew > /dev/null 2>&1; then\n    eval \"$(brew shellenv)\"\n    r=\"$(brew --prefix rustup 2>/dev/null)/bin\"\n    [ -d \"$r\" ] && PATH=\"$r:$PATH\"\n  fi\n  export PATH\n  hash -r\n}\n\n");
+    let words: Result<Vec<String>, String> = rerun_words(report).iter().map(|w| q(w)).collect();
+    let again = format!("{} '--out' \"$HERE\"", words?.join(" "));
+    s.push_str(&format!("last_check() {{\n  {again}\n}}\n"));
+    s.push_str(&format!(
+        "stop_here() {{\n  # The person chose not to download the code: not a failed step.\n  say {}\n  last_check\n  close_window\n  exit 4\n}}\n",
+        q(&download_no_words(app))?
+    ));
+    s.push_str("gb_text() { awk -v b=\"$1\" 'BEGIN { g = b / 1e9; if (g < 10) printf \"%.1f GB\", g; else printf \"%.0f GB\", g }'; }\n");
     s.push_str("refresh_path\nbuilt=''\n");
     s.push_str(&format!(
         "if [ \"${{{STARTED_BY_CHECKER}:-}}\" != 1 ]; then\n"
@@ -539,6 +555,7 @@ fn render_bash(report: &Report, plan: &Plan, os: OsKind) -> Result<String, Strin
     for line in step_list_lines(plan, os) {
         say(&mut s, &line)?;
     }
+    s.push_str(&room_at_start_bash()?);
     s.push_str("echo\nread -r -p 'Press Enter to start, or close this window to cancel. ' _ < /dev/tty\nfi\n\n");
     for st in &plan.steps {
         let n = st.info.number;
@@ -593,6 +610,7 @@ fn render_bash(report: &Report, plan: &Plan, os: OsKind) -> Result<String, Strin
             Action::Download(cmd) => {
                 say(&mut s, &format!("This makes a public copy of {app} under your GitHub account (if you have none yet) and downloads the code."))?;
                 say(&mut s, &format!("What is normal: {}", cmd.what_happens))?;
+                s.push_str(&download_check_bash(report, cmd)?);
                 let folder = q(cmd.run_in.as_deref().unwrap_or("."))?;
                 s.push_str(&format!(
                     "mkdir -p {folder} && ( cd {folder} && {} ) || fail {n} {title}\n",
@@ -619,12 +637,408 @@ fn render_bash(report: &Report, plan: &Plan, os: OsKind) -> Result<String, Strin
     }
     say(&mut s, "")?;
     say(&mut s, "All steps are done. setupcheck now checks this computer again, so you can see the new result.")?;
-    let words: Result<Vec<String>, String> = rerun_words(report).iter().map(|w| q(w)).collect();
-    let again = format!("{} '--out' \"$HERE\"", words?.join(" "));
-    s.push_str(&format!("{again}\nresult=$?\n"));
+    s.push_str("last_check\nresult=$?\n");
     s.push_str(&start_offer_bash(report, plan)?);
     s.push_str("close_window\nexit $result\n}\n");
     Ok(s)
+}
+
+/// What is said before the download, in order. `free` and `size` are the figures
+/// already written as text ("12 GB"), or `None` when they are not known.
+pub fn download_words(
+    app: &str,
+    target: &str,
+    free: Option<&str>,
+    size: Option<&str>,
+    disk_gb: Option<f64>,
+) -> Vec<String> {
+    let mut v = vec![format!("{app}'s code will go in {target}.")];
+    v.push(match free {
+        Some(f) => format!("The drive of that folder has {f} free now."),
+        None => "How much space is free on that drive could not be found out.".into(),
+    });
+    v.push(match size {
+        Some(z) => format!("The download is up to about {z}: that is the size of {app}'s code on GitHub. It is usually less, because only the current version of each file comes down."),
+        None => format!("How big {app}'s code is could not be found out from GitHub, so the size of the download is not known."),
+    });
+    v.push(match disk_gb {
+        Some(g) => format!("Building {app} needs a good deal more room than the code itself: the app file says to allow about {g:.0} GB in all."),
+        None => format!("Building {app} needs a good deal more room than the code itself."),
+    });
+    v
+}
+
+/// Said before the download question when the free space looks too small.
+pub fn short_of_room_words(app: &str, free: &str, need: &str) -> String {
+    format!(
+        "There may not be enough room: the drive has {free} free, and {app} needs about {need}."
+    )
+}
+
+/// The download question, and what is said on no.
+pub fn download_question(app: &str) -> String {
+    format!("Download {app}'s code now?")
+}
+
+pub fn download_no_words(app: &str) -> String {
+    format!("The code was not downloaded. {app} cannot be built without it. When you are ready, start setupcheck again: it carries on from here.")
+}
+
+const FREE: &str = "@@FREE@@";
+const SIZE: &str = "@@SIZE@@";
+const NEED: &str = "@@NEED@@";
+
+/// The words before the download, with the figures left as markers that the
+/// script fills in when it runs: `(lines, free unknown, size unknown, short)`.
+fn download_texts(report: &Report, cmd: &InstallCommand) -> (Vec<String>, String, String, String) {
+    let app = &report.app.name;
+    let folder = cmd.run_in.clone().unwrap_or_default();
+    let target = report
+        .build_command
+        .as_ref()
+        .and_then(|b| b.run_in.clone())
+        .unwrap_or_else(|| folder.clone());
+    let known = download_words(app, &target, Some(FREE), Some(SIZE), report.disk_gb);
+    let unknown = download_words(app, &target, None, None, report.disk_gb);
+    (
+        vec![
+            known[0].clone(),
+            known[1].clone(),
+            known[2].clone(),
+            known[3].clone(),
+        ],
+        unknown[1].clone(),
+        unknown[2].clone(),
+        short_of_room_words(app, FREE, NEED),
+    )
+}
+
+fn disk_bytes(report: &Report) -> u64 {
+    report.disk_gb.map(|g| (g * 1e9) as u64).unwrap_or(0)
+}
+
+fn repo_api_path(report: &Report) -> Result<String, String> {
+    crate::install::repo_size_args(&report.app.repository)
+        .map(|a| a[1].clone())
+        .ok_or_else(|| "the repository link is not a plain GitHub link".to_string())
+}
+
+/// Before the download (bash): the free space now and the code's size on GitHub
+/// (the same fixed `gh api` question setupcheck asks), then the download question.
+fn download_check_bash(report: &Report, cmd: &InstallCommand) -> Result<String, String> {
+    let q = bash_quote;
+    let fill = |t: &str| -> Result<String, String> {
+        Ok(q(t)?
+            .replace(FREE, "'\"$free_text\"'")
+            .replace(SIZE, "'\"$size_text\"'")
+            .replace(NEED, "'\"$need_text\"'"))
+    };
+    let (lines, free_unknown, size_unknown, short) = download_texts(report, cmd);
+    let app = &report.app.name;
+    let mut s = String::new();
+    s.push_str(&format!(
+        "d={}\nwhile [ ! -d \"$d\" ]; do d=\"$(dirname \"$d\")\"; done\n",
+        q(cmd.run_in.as_deref().unwrap_or("."))?
+    ));
+    s.push_str("free_kb=\"$(df -Pk \"$d\" 2>/dev/null | awk 'NR==2 {print $4}')\"\n");
+    s.push_str(&format!(
+        "size_kb=\"$(gh api {} --jq .size 2>/dev/null)\"\n",
+        q(&repo_api_path(report)?)?
+    ));
+    s.push_str("case \"$free_kb\" in ''|*[!0-9]*) free_b='' ;; *) free_b=$((free_kb * 1024)); free_text=\"$(gb_text \"$free_b\")\" ;; esac\n");
+    s.push_str("case \"$size_kb\" in ''|*[!0-9]*) size_b='' ;; *) size_b=$((size_kb * 1024)); size_text=\"$(gb_text \"$size_b\")\" ;; esac\n");
+    s.push_str(&format!("say {}\n", fill(&lines[0])?));
+    s.push_str(&format!(
+        "if [ -n \"$free_b\" ]; then say {}; else say {}; fi\n",
+        fill(&lines[1])?,
+        q(&free_unknown)?
+    ));
+    s.push_str(&format!(
+        "if [ -n \"$size_b\" ]; then say {}; else say {}; fi\n",
+        fill(&lines[2])?,
+        q(&size_unknown)?
+    ));
+    s.push_str(&format!("say {}\n", fill(&lines[3])?));
+    s.push_str(&format!(
+        "need_b={}\nif [ -n \"$size_b\" ] && [ \"$size_b\" -gt \"$need_b\" ]; then need_b=$size_b; fi\n",
+        disk_bytes(report)
+    ));
+    s.push_str(&format!(
+        "if [ -n \"$free_b\" ] && [ \"$need_b\" -gt 0 ] && [ \"$free_b\" -lt \"$need_b\" ]; then need_text=\"$(gb_text \"$need_b\")\"; say {}; fi\n",
+        fill(&short)?
+    ));
+    s.push_str(&format!(
+        "read -r -p {} download < /dev/tty\ncase \"$download\" in yes|y|YES|Yes) ;; *) stop_here ;; esac\n",
+        q(&format!(
+            "{} Type yes and press Enter to download it, or just press Enter to stop here: ",
+            download_question(app)
+        ))?
+    ));
+    Ok(s)
+}
+
+/// The same for the Windows script, in PowerShell.
+fn download_check_ps(report: &Report, cmd: &InstallCommand) -> Result<String, String> {
+    let q = ps_quote;
+    let fill = |t: &str| -> Result<String, String> {
+        Ok(format!(
+            "({})",
+            q(t)?
+                .replace(FREE, "' + $freeText + '")
+                .replace(SIZE, "' + $sizeText + '")
+                .replace(NEED, "' + $needText + '")
+        ))
+    };
+    let (lines, free_unknown, size_unknown, short) = download_texts(report, cmd);
+    let app = &report.app.name;
+    let mut s = String::new();
+    s.push_str(&format!(
+        "$freeB = $null\ntry {{ $freeB = [double]([System.IO.DriveInfo]::new([System.IO.Path]::GetPathRoot({}))).AvailableFreeSpace }} catch {{}}\n",
+        q(cmd.run_in.as_deref().unwrap_or("."))?
+    ));
+    s.push_str(&format!(
+        "$sizeB = $null\n$sizeOut = & gh api {} --jq .size 2>$null\nif ($LASTEXITCODE -eq 0 -and \"$sizeOut\".Trim() -match '^[0-9]+$') {{ $sizeB = [double](\"$sizeOut\".Trim()) * 1024 }}\n",
+        q(&repo_api_path(report)?)?
+    ));
+    s.push_str("if ($freeB -ne $null) { $freeText = Format-GB $freeB }\nif ($sizeB -ne $null) { $sizeText = Format-GB $sizeB }\n");
+    s.push_str(&format!("Write-Host {}\n", fill(&lines[0])?));
+    s.push_str(&format!(
+        "if ($freeB -ne $null) {{ Write-Host {} }} else {{ Write-Host {} }}\n",
+        fill(&lines[1])?,
+        q(&free_unknown)?
+    ));
+    s.push_str(&format!(
+        "if ($sizeB -ne $null) {{ Write-Host {} }} else {{ Write-Host {} }}\n",
+        fill(&lines[2])?,
+        q(&size_unknown)?
+    ));
+    s.push_str(&format!("Write-Host {}\n", fill(&lines[3])?));
+    s.push_str(&format!(
+        "$needB = [double]{}\nif ($sizeB -ne $null -and $sizeB -gt $needB) {{ $needB = $sizeB }}\nif ($freeB -ne $null -and $needB -gt 0 -and $freeB -lt $needB) {{ $needText = Format-GB $needB; Write-Host {} }}\n",
+        disk_bytes(report),
+        fill(&short)?
+    ));
+    s.push_str(&format!(
+        "$download = Read-Host {}\nif ($download -notmatch '^(y|yes)$') {{ Stop-Here }}\n",
+        q(&format!(
+            "{} Type yes and press Enter to download it, or just press Enter to stop here",
+            download_question(app)
+        ))?
+    ));
+    Ok(s)
+}
+
+// ---------------------------------------------------------------- disk room
+
+const FIG: &str = "@@FIGURES@@";
+
+/// The warning above the start question when a drive is below the upper floor.
+pub fn low_room_warning(figures: &str) -> String {
+    format!(
+        "Warning: there may not be enough disk space: {figures}. {}",
+        crate::checks::ROOM_WHY
+    )
+}
+
+/// What is said instead of starting when a drive is below the lower floor.
+pub fn too_little_room_lines(figures: &str, last: &str) -> Vec<String> {
+    let mut v = vec![
+        format!(
+            "setupcheck will not start the steps: there is not enough disk space ({figures}). {}",
+            crate::checks::ROOM_WHY
+        ),
+        "What to do:".to_string(),
+    ];
+    for (k, step) in crate::checks::room_steps().iter().enumerate() {
+        v.push(format!("  {}. {step}", k + 1));
+    }
+    v.push(last.to_string());
+    v
+}
+
+/// Said after a failed step when the disk is full or the output says so. The
+/// free space now (`free_now_line`) comes after the first line, when it is known.
+pub fn out_of_space_lines() -> Vec<String> {
+    let mut v =
+        vec!["This computer has run out of disk space: that is why this step failed.".to_string()];
+    v.push("What to do:".into());
+    for (k, step) in crate::checks::room_steps().iter().enumerate() {
+        v.push(format!("  {}. {step}", k + 1));
+    }
+    v
+}
+
+/// Said after a failed step otherwise, so a reader can rule out the disk.
+pub fn free_now_line(figures: &str) -> String {
+    format!("Free disk space now: {figures}.")
+}
+
+fn room_limits(report: &Report) -> (u64, u64) {
+    let b = |g: f64| (g * 1e9) as u64;
+    match report.disk_gb {
+        Some(g) => (b(g), b(g)),
+        None => (
+            b(crate::platform::DISK_ATTENTION_GB),
+            b(crate::platform::DISK_MISSING_GB),
+        ),
+    }
+}
+
+/// bash: `room_figures` measures the code's drive and the home drive now and sets
+/// `$figures`, `$level` (0 room, 1 may not be enough, 2 not enough) and `$full`.
+fn room_functions_bash(report: &Report) -> Result<String, String> {
+    let q = bash_quote;
+    let (att, min) = room_limits(report);
+    let b = |g: f64| (g * 1e9) as u64;
+    let mut s = String::from(
+        "drive_of() { d=\"$1\"; while [ ! -d \"$d\" ]; do d=\"$(dirname \"$d\")\"; done; df -Pk \"$d\" 2>/dev/null | awk 'NR==2 { printf \"%.0f %s\\n\", $4 * 1024, $6 }'; }\n",
+    );
+    s.push_str("room_level() { if [ \"$1\" -lt \"$3\" ]; then echo 2; elif [ \"$1\" -lt \"$2\" ]; then echo 1; else echo 0; fi; }\n");
+    s.push_str("room_figures() {\n  figures=''; level=0; full=0; src_m=''\n");
+    if let Some(f) = &report.source_folder {
+        s.push_str(&format!(
+            "  set -- $(drive_of {})\n  if [ -n \"$1\" ]; then\n    src_m=\"$2\"; figures=\"$(gb_text \"$1\")\"{}\n    level=$(room_level \"$1\" {att} {min})\n    [ \"$1\" -lt {} ] && full=1\n  fi\n",
+            q(f)?,
+            q(&format!(" free on the drive of {f}"))?,
+            b(crate::platform::DISK_FULL_GB)
+        ));
+    }
+    s.push_str(&format!(
+        "  set -- $(drive_of \"$HOME\")\n  if [ -n \"$1\" ] && [ \"$2\" != \"$src_m\" ]; then\n    [ -n \"$figures\" ] && figures=\"$figures; \"\n    figures=\"$figures$(gb_text \"$1\") free on the drive of your home folder ($HOME)\"\n    l=$(room_level \"$1\" {} {}); [ \"$l\" -gt \"$level\" ] && level=$l\n    [ \"$1\" -lt {} ] && full=1\n  fi\n}}\n",
+        b(crate::platform::DISK_ATTENTION_GB),
+        b(crate::platform::DISK_MISSING_GB),
+        b(crate::platform::DISK_FULL_GB)
+    ));
+    let _ = (att, min);
+    Ok(s)
+}
+
+fn fill_fig_bash(t: &str) -> Result<String, String> {
+    Ok(bash_quote(t)?.replace(FIG, "'\"$figures\"'"))
+}
+
+/// bash, inside `fail`: the disk finding, from the end of the log and the free space now.
+fn disk_finding_bash() -> Result<String, String> {
+    let patterns = crate::platform::OUT_OF_SPACE_MESSAGES.join("|");
+    let mut s = format!(
+        "  sleep 1\n  room_figures\n  if [ \"$full\" = 1 ] || tail -c 20000 \"$LOG\" 2>/dev/null | grep -qiE {}; then\n",
+        bash_quote(&patterns)?
+    );
+    for (k, line) in out_of_space_lines().iter().enumerate() {
+        s.push_str(&format!("    say {}\n", bash_quote(line)?));
+        if k == 0 {
+            s.push_str(&format!(
+                "    [ -n \"$figures\" ] && say {}\n",
+                fill_fig_bash(&free_now_line(FIG))?
+            ));
+        }
+    }
+    s.push_str(&format!(
+        "  elif [ -n \"$figures\" ]; then\n    say {}\n  fi\n",
+        fill_fig_bash(&free_now_line(FIG))?
+    ));
+    Ok(s)
+}
+
+/// bash, before the start question when started by double-click.
+fn room_at_start_bash() -> Result<String, String> {
+    let mut s = String::from("room_figures\nif [ \"$level\" = 2 ]; then\n");
+    for line in too_little_room_lines(FIG, "Then start this script again.") {
+        s.push_str(&format!("  say {}\n", fill_fig_bash(&line)?));
+    }
+    s.push_str("  close_window\n  exit 5\nfi\n");
+    s.push_str(&format!(
+        "if [ \"$level\" = 1 ]; then say {}; fi\n",
+        fill_fig_bash(&low_room_warning(FIG))?
+    ));
+    Ok(s)
+}
+
+/// PowerShell: `Get-Room` sets `$script:figures`, `$script:level` and `$script:full`.
+fn room_functions_ps(report: &Report) -> Result<String, String> {
+    let q = ps_quote;
+    let (att, min) = room_limits(report);
+    let b = |g: f64| (g * 1e9) as u64;
+    let mut s = String::from("function Get-Level($free, $att, $min) { if ($free -lt $min) { 2 } elseif ($free -lt $att) { 1 } else { 0 } }\n");
+    s.push_str("function Get-Room {\n  $parts = @(); $script:level = 0; $script:full = $false; $srcRoot = $null\n");
+    if let Some(f) = &report.source_folder {
+        s.push_str(&format!(
+            "  try {{\n    $srcRoot = [System.IO.Path]::GetPathRoot({f})\n    $free = [double]([System.IO.DriveInfo]::new($srcRoot)).AvailableFreeSpace\n    $parts += ((Format-GB $free) + {w})\n    $script:level = Get-Level $free {att} {min}\n    if ($free -lt {full}) {{ $script:full = $true }}\n  }} catch {{}}\n",
+            f = q(f)?,
+            w = q(&format!(" free on the drive of {f}"))?,
+            full = b(crate::platform::DISK_FULL_GB)
+        ));
+    }
+    s.push_str(&format!(
+        "  try {{\n    $homeRoot = [System.IO.Path]::GetPathRoot($env:USERPROFILE)\n    if ($homeRoot -ne $srcRoot) {{\n      $free = [double]([System.IO.DriveInfo]::new($homeRoot)).AvailableFreeSpace\n      $parts += ((Format-GB $free) + ' free on the drive of your home folder (' + $env:USERPROFILE + ')')\n      $l = Get-Level $free {} {}\n      if ($l -gt $script:level) {{ $script:level = $l }}\n      if ($free -lt {}) {{ $script:full = $true }}\n    }}\n  }} catch {{}}\n  $script:figures = $parts -join '; '\n}}\n",
+        b(crate::platform::DISK_ATTENTION_GB),
+        b(crate::platform::DISK_MISSING_GB),
+        b(crate::platform::DISK_FULL_GB)
+    ));
+    Ok(s)
+}
+
+fn fill_fig_ps(t: &str) -> Result<String, String> {
+    Ok(format!(
+        "({})",
+        ps_quote(t)?.replace(FIG, "' + $script:figures + '")
+    ))
+}
+
+fn disk_finding_ps() -> Result<String, String> {
+    let patterns = crate::platform::OUT_OF_SPACE_MESSAGES.join("|");
+    let mut s = format!(
+        "  Start-Sleep -Seconds 1\n  Get-Room\n  $tail = ''\n  try {{ $tail = (Get-Content -LiteralPath $Log -Tail 200 -ErrorAction Stop) -join \"`n\" }} catch {{}}\n  if ($script:full -or $tail -match {}) {{\n",
+        ps_quote(&format!("(?i)({patterns})"))?
+    );
+    for (k, line) in out_of_space_lines().iter().enumerate() {
+        s.push_str(&format!("    Write-Host {}\n", ps_quote(line)?));
+        if k == 0 {
+            s.push_str(&format!(
+                "    if ($script:figures) {{ Write-Host {} }}\n",
+                fill_fig_ps(&free_now_line(FIG))?
+            ));
+        }
+    }
+    s.push_str(&format!(
+        "  }} elseif ($script:figures) {{\n    Write-Host {}\n  }}\n",
+        fill_fig_ps(&free_now_line(FIG))?
+    ));
+    Ok(s)
+}
+
+fn room_at_start_ps() -> Result<String, String> {
+    let mut s = String::from("Get-Room\nif ($script:level -eq 2) {\n");
+    for line in too_little_room_lines(FIG, "Then start this script again.") {
+        s.push_str(&format!("  Write-Host {}\n", fill_fig_ps(&line)?));
+    }
+    s.push_str("  Stop-Transcript | Out-Null\n  Close-Window\n  exit 5\n}\n");
+    s.push_str(&format!(
+        "if ($script:level -eq 1) {{ Write-Host {} }}\n",
+        fill_fig_ps(&low_room_warning(FIG))?
+    ));
+    Ok(s)
+}
+
+/// The stop message after a failed step, after "Step N did not work: ...", in
+/// order: what is kept, that setupcheck carries on, and where the log is (its
+/// full path is printed on the next line).
+pub fn stop_words(report: &Report) -> (String, String, String) {
+    (
+        "Everything before it is done and kept.".into(),
+        "Start setupcheck again at any time: it checks this computer and carries on from what is still missing.".into(),
+        format!(
+            "For help, show this file to an AI assistant, or attach it to a report on {}'s Issues page ({}):",
+            report.app.name, report.app.issues
+        ),
+    )
+}
+
+fn app_stopped_words(report: &Report) -> String {
+    format!(
+        "{} stopped with an error. For help, show this file to an AI assistant, or attach it to a report on {}'s Issues page ({}):",
+        report.app.name, report.app.name, report.app.issues
+    )
 }
 
 /// The words said before the one question about starting the app.
@@ -666,12 +1080,12 @@ fn start_offer_bash(report: &Report, plan: &Plan) -> Result<String, String> {
         cmds.push(words.join(" "));
     }
     Ok(format!(
-        "if [ \"$built\" = 1 ]; then\n  say ''\n  say {}\n  read -r -p {} startapp < /dev/tty\n  case \"$startapp\" in\n    yes|y|YES|Yes)\n      ( cd {} && {} ) || say {} ;;\n  esac\nfi\n",
+        "if [ \"$built\" = 1 ]; then\n  say ''\n  say {}\n  read -r -p {} startapp < /dev/tty\n  case \"$startapp\" in\n    yes|y|YES|Yes)\n      ( cd {} && {} ) || {{ say {}; say \"$LOG\"; }} ;;\n  esac\nfi\n",
         q(&before)?,
         q(&format!("{question}: "))?,
         q(&start.folder)?,
         cmds.join(" && "),
-        q(&format!("{app} stopped with an error. The lines above say what went wrong."))?
+        q(&app_stopped_words(report))?
     ))
 }
 
@@ -707,10 +1121,8 @@ fn start_offer_ps(report: &Report, plan: &Plan) -> Result<String, String> {
         s.push_str("    }\n");
     }
     s.push_str(&format!(
-        "    Pop-Location\n    if (-not $ok) {{ Write-Host {} }}\n  }}\n}}\n",
-        q(&format!(
-            "{app} stopped with an error. The lines above say what went wrong."
-        ))?
+        "    Pop-Location\n    if (-not $ok) {{ Write-Host {}; Write-Host $Log }}\n  }}\n}}\n",
+        q(&app_stopped_words(report))?
     ));
     Ok(s)
 }
@@ -796,7 +1208,33 @@ fn render_powershell(report: &Report, plan: &Plan) -> Result<String, String> {
     s.push_str("$Log = [System.IO.Path]::ChangeExtension($env:SETUPCHECK_SCRIPT, '.log')\n");
     s.push_str("Start-Transcript -Path $Log -Append | Out-Null\n");
     s.push_str(&format!("function Close-Window {{\n  # Started by setupcheck in its own window: setupcheck says the last line.\n  if ($env:{STARTED_BY_CHECKER} -eq '1') {{ return }}\n  Write-Host ''; Read-Host 'Press Enter to close this window' | Out-Null\n}}\n"));
-    s.push_str("function Stop-Failed($n, $title) {\n  Write-Host ''\n  Write-Host \"Step $n did not work: $title.\"\n  Write-Host 'Nothing after it was done.'\n  Write-Host 'What to do: read the lines above to see what went wrong. Then start setupcheck again to see what is still missing.'\n  Write-Host \"You can also show this to an AI assistant: the whole record is in the file $Log\"\n  Stop-Transcript | Out-Null\n  Close-Window\n  exit 3\n}\n");
+    let (kept, again, help) = stop_words(report);
+    s.push_str(&room_functions_ps(report)?);
+    s.push_str(&format!(
+        "function Stop-Failed($n, $title) {{\n  Write-Host ''\n  Write-Host \"Step $n did not work: $title.\"\n  Write-Host {}\n{}  Write-Host {}\n  Write-Host {}\n  Write-Host $Log\n  Stop-Transcript | Out-Null\n  Close-Window\n  exit 3\n}}\n",
+        q(&kept)?,
+        disk_finding_ps()?,
+        q(&again)?,
+        q(&help)?
+    ));
+    {
+        let words = rerun_words(report);
+        let mut line = vec!["&".to_string()];
+        for w in &words {
+            line.push(q(w)?);
+        }
+        line.push("'--out'".into());
+        line.push("(Split-Path -Parent $env:SETUPCHECK_SCRIPT)".into());
+        s.push_str(&format!(
+            "function Last-Check {{\n  {}\n}}\n",
+            line.join(" ")
+        ));
+    }
+    s.push_str(&format!(
+        "function Stop-Here {{\n  # The person chose not to download the code: not a failed step.\n  Write-Host {}\n  Last-Check\n  Stop-Transcript | Out-Null\n  Close-Window\n  exit 4\n}}\n",
+        q(&download_no_words(app))?
+    ));
+    s.push_str("function Format-GB($b) { $g = $b / 1e9; if ($g -lt 10) { '{0:0.0} GB' -f $g } else { '{0:0} GB' -f $g } }\n");
     s.push_str("function Update-SearchPath {\n  # Make programs installed just now usable in this same window.\n  $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')\n  $cargoBin = Join-Path $env:USERPROFILE '.cargo\\bin'\n  if (Test-Path $cargoBin) { $env:Path = $cargoBin + ';' + $env:Path }\n}\n\n");
     s.push_str(&format!("if ($env:{STARTED_BY_CHECKER} -ne '1') {{\n"));
     s.push_str("$built = $false\n");
@@ -814,6 +1252,7 @@ fn render_powershell(report: &Report, plan: &Plan) -> Result<String, String> {
     for line in step_list_lines(plan, OsKind::Windows) {
         say(&mut s, &line)?;
     }
+    s.push_str(&room_at_start_ps()?);
     s.push_str(
         "Read-Host 'Press Enter to start, or close this window to cancel' | Out-Null\n}\n\n",
     );
@@ -829,6 +1268,13 @@ fn render_powershell(report: &Report, plan: &Plan) -> Result<String, String> {
         match &st.action {
             Action::Run(cmd) | Action::WaitForXcode(cmd) => {
                 say(&mut s, &format!("What is normal: {}", cmd.what_happens))?;
+                if cmd
+                    .args
+                    .iter()
+                    .any(|a| a == "Microsoft.VisualStudio.2022.BuildTools")
+                {
+                    say(&mut s, "This window may sit quiet for a long time while this step works; that is normal. A small window of its own shows the progress.")?;
+                }
                 s.push_str(&format!(
                     "{}\nif ($LASTEXITCODE -ne 0) {{ Stop-Failed {n} {title} }}\n",
                     ps_command(cmd)?
@@ -853,6 +1299,7 @@ fn render_powershell(report: &Report, plan: &Plan) -> Result<String, String> {
             Action::Download(cmd) => {
                 say(&mut s, &format!("This makes a public copy of {app} under your GitHub account (if you have none yet) and downloads the code."))?;
                 say(&mut s, &format!("What is normal: {}", cmd.what_happens))?;
+                s.push_str(&download_check_ps(report, cmd)?);
                 let folder = q(cmd.run_in.as_deref().unwrap_or("."))?;
                 s.push_str(&format!("New-Item -ItemType Directory -Force -Path {folder} | Out-Null\nPush-Location -LiteralPath {folder}\n{}\n$code = $LASTEXITCODE\nPop-Location\nif ($code -ne 0) {{ Stop-Failed {n} {title} }}\n", ps_command(cmd)?));
             }
@@ -881,15 +1328,7 @@ fn render_powershell(report: &Report, plan: &Plan) -> Result<String, String> {
     }
     say(&mut s, "")?;
     say(&mut s, "All steps are done. setupcheck now checks this computer again, so you can see the new result.")?;
-    let words = rerun_words(report);
-    let mut line = vec!["&".to_string()];
-    for w in &words {
-        line.push(q(w)?);
-    }
-    line.push("'--out'".into());
-    line.push("(Split-Path -Parent $env:SETUPCHECK_SCRIPT)".into());
-    let again = line.join(" ");
-    s.push_str(&format!("{again}\n$result = $LASTEXITCODE\n"));
+    s.push_str("Last-Check\n$result = $LASTEXITCODE\n");
     s.push_str(&start_offer_ps(report, plan)?);
     s.push_str("Stop-Transcript | Out-Null\nClose-Window\nexit $result\n");
     Ok(s.replace("\r\n", "\n").replace('\n', "\r\n"))
@@ -1103,9 +1542,7 @@ mod tests {
                 "6. Installing Rust with Rust's own installer",
                 "7. Setting up Rust's compiler and build tool",
                 "8. Making your own public copy of VectorCraft on GitHub and downloading its code",
-                "9. Installing Rust support for web browsers (wasm32-unknown-unknown)",
-                "10. Installing Trunk (web build tool)",
-                "11. Building VectorCraft",
+                "9. Building VectorCraft",
             ]
         );
         let win = fresh_plan(OsKind::Windows, crate::fake::fresh(OsKind::Windows));
@@ -1120,9 +1557,7 @@ mod tests {
                 "6. Installing Rust installer (rustup)",
                 "7. Setting up Rust's compiler and build tool",
                 "8. Making your own public copy of VectorCraft on GitHub and downloading its code",
-                "9. Installing Rust support for web browsers (wasm32-unknown-unknown)",
-                "10. Installing Trunk (web build tool)",
-                "11. Building VectorCraft",
+                "9. Building VectorCraft",
             ]
         );
         let linux = fresh_plan(OsKind::Linux, crate::fake::fresh(OsKind::Linux));
@@ -1140,9 +1575,7 @@ mod tests {
                 "9. Installing pkg-config",
                 "10. Installing System libraries",
                 "11. Making your own public copy of VectorCraft on GitHub and downloading its code",
-                "12. Installing Rust support for web browsers (wasm32-unknown-unknown)",
-                "13. Installing Trunk (web build tool)",
-                "14. Building VectorCraft",
+                "12. Building VectorCraft",
             ]
         );
         // Nothing is left to do by hand on any of them.
@@ -1326,6 +1759,114 @@ mod tests {
     }
 
     #[test]
+    fn the_download_step_works_out_room_and_size_then_asks() {
+        for os in [OsKind::Linux, OsKind::Macos, OsKind::Windows] {
+            let folder = if os == OsKind::Windows {
+                "C:\\src"
+            } else {
+                "/src"
+            };
+            let r = report_for(os, folder);
+            let text = render(&r, &plan(&r), os).unwrap().replace("\r\n", "\n");
+            let fork = text
+                .find("'fork' 'example/demo' '--clone' '--' '--filter=blob:none' '--progress'")
+                .unwrap_or_else(|| panic!("{os:?}"));
+            let size = text
+                .find("gh api 'repos/example/demo' --jq .size")
+                .unwrap_or_else(|| panic!("{os:?}"));
+            let ask = text
+                .find("code now? Type yes and press Enter to download it, or just press Enter to stop here")
+                .unwrap();
+            assert!(size < ask && ask < fork, "{os:?}");
+            assert!(text.contains(
+                "could not be found out from GitHub, so the size of the download is not known."
+            ));
+            assert!(text.contains("needs a good deal more room than the code itself: the app file says to allow about 10 GB in all."));
+            if os == OsKind::Windows {
+                assert!(text.contains("Write-Host ('The download is up to about ' + $sizeText + ': that is the size of Demo'"));
+                assert!(text.contains("$needB = [double]10000000000\n"));
+                assert!(text.contains("if ($download -notmatch '^(y|yes)$') { Stop-Here }"));
+                assert!(text.contains("  exit 4\n"));
+            } else {
+                assert!(text.contains("then say 'The download is up to about '\"$size_text\"': that is the size of Demo'\\''s code on GitHub."));
+                assert!(text.contains("need_b=10000000000\n"));
+                assert!(
+                    text.contains("case \"$download\" in yes|y|YES|Yes) ;; *) stop_here ;; esac")
+                );
+                assert!(text.contains("  exit 4\n}"));
+                // The fixed figure-to-GB helper, run alone (not the script).
+                let helper = text.lines().find(|l| l.starts_with("gb_text() ")).unwrap();
+                if let Ok(o) = std::process::Command::new("bash")
+                    .arg("-c")
+                    .arg(format!("{helper}\ngb_text 1500000000; echo; gb_text 410000000000; echo; gb_text 400000000"))
+                    .output()
+                {
+                    assert_eq!(String::from_utf8_lossy(&o.stdout), "1.5 GB\n410 GB\n0.4 GB");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_script_checks_room_at_its_start_and_after_a_failed_step() {
+        for os in [OsKind::Linux, OsKind::Macos, OsKind::Windows] {
+            let folder = if os == OsKind::Windows {
+                "C:\\src"
+            } else {
+                "/src"
+            };
+            let r = report_for(os, folder);
+            let text = render(&r, &plan(&r), os).unwrap().replace("\r\n", "\n");
+            // At the start, only when started by double-click: inside the guard,
+            // before the start question.
+            let (guard, check, start) = if os == OsKind::Windows {
+                (
+                    text.find("if ($env:SETUPCHECK_STARTED_BY_CHECKER -ne '1') {")
+                        .unwrap(),
+                    text.find("Get-Room\nif ($script:level -eq 2) {").unwrap(),
+                    text.find("Read-Host 'Press Enter to start").unwrap(),
+                )
+            } else {
+                (
+                    text.find("if [ \"${SETUPCHECK_STARTED_BY_CHECKER:-}\" != 1 ]; then")
+                        .unwrap(),
+                    text.find("room_figures\nif [ \"$level\" = 2 ]; then")
+                        .unwrap(),
+                    text.find("read -r -p 'Press Enter to start").unwrap(),
+                )
+            };
+            assert!(guard < check && check < start, "{os:?}");
+            assert!(text
+                .contains("setupcheck will not start the steps: there is not enough disk space ("));
+            assert!(text.contains("Then start this script again."));
+            assert!(text.contains("Warning: there may not be enough disk space: "));
+            // After a failed step: the log's last part and the free space now.
+            assert!(text.contains(
+                "This computer has run out of disk space: that is why this step failed."
+            ));
+            assert!(text.contains("Free disk space now: "));
+            if os == OsKind::Windows {
+                assert!(text.contains("$tail -match '(?i)(No space left on device|Disk quota exceeded|There is not enough space on the disk|not enough space)'"));
+                assert!(text.contains("  exit 5\n"));
+            } else {
+                assert!(text.contains("tail -c 20000 \"$LOG\" 2>/dev/null | grep -qiE 'No space left on device|Disk quota exceeded|There is not enough space on the disk|not enough space'"));
+                // SAMPLE asks for 10 GB on the drive of the code; 10 and 3 GB for home.
+                assert!(text.contains("level=$(room_level \"$1\" 10000000000 10000000000)"));
+                assert!(text.contains("l=$(room_level \"$1\" 10000000000 3000000000)"));
+                // The finding comes after "kept" and before "start setupcheck again".
+                let kept = text
+                    .find("  say 'Everything before it is done and kept.'")
+                    .unwrap();
+                let finding = text.find("  room_figures\n  if [ \"$full\" = 1 ]").unwrap();
+                let again = text
+                    .find("  say 'Start setupcheck again at any time")
+                    .unwrap();
+                assert!(kept < finding && finding < again);
+            }
+        }
+    }
+
+    #[test]
     fn started_by_the_checker_the_start_question_is_skipped_and_double_click_still_asks() {
         for os in [OsKind::Linux, OsKind::Macos, OsKind::Windows] {
             let folder = if os == OsKind::Windows {
@@ -1363,14 +1904,14 @@ mod tests {
             assert!(!text.contains("--no-open"));
             if os == OsKind::Windows {
                 assert!(text.contains("  exit 3\n"));
-                assert!(text.contains(
-                    "'--out' (Split-Path -Parent $env:SETUPCHECK_SCRIPT)\n$result = $LASTEXITCODE\n"
-                ));
+                assert!(text.contains("'--out' (Split-Path -Parent $env:SETUPCHECK_SCRIPT)\n}\n"));
+                assert!(text.contains("\nLast-Check\n$result = $LASTEXITCODE\n"));
                 assert!(text.contains("exit $result\n"));
                 assert!(CMD_LAUNCHER.contains("& exit /b\r\n#>"));
             } else {
                 assert!(text.contains("  exit 3\n}"));
-                assert!(text.contains("'--out' \"$HERE\"\nresult=$?\n"));
+                assert!(text.contains("'--out' \"$HERE\"\n}\n"));
+                assert!(text.contains("\nlast_check\nresult=$?\n"));
                 assert!(text.ends_with("close_window\nexit $result\n}\n"));
                 assert!(text.contains("\n{\nHERE="));
             }
@@ -1505,7 +2046,16 @@ mod tests {
     fn a_failed_step_stops_the_script_and_says_so() {
         let r = report_for(OsKind::Linux, "/src");
         let text = render(&r, &plan(&r), OsKind::Linux).unwrap();
-        assert!(text.contains("Nothing after it was done."));
+        // In order: which step, that what came before is kept, that setupcheck
+        // carries on, and the log's full path for an AI assistant or the Issues page.
+        let at = |t: &str| text.find(t).unwrap_or_else(|| panic!("{t}"));
+        let a = at("say \"Step $1 did not work: $2.\"");
+        let b = at("say 'Everything before it is done and kept.'");
+        let c = at("say 'Start setupcheck again at any time: it checks this computer and carries on from what is still missing.'");
+        let d = at("say 'For help, show this file to an AI assistant, or attach it to a report on Demo'\\''s Issues page (https://github.com/");
+        let e = at("say \"$LOG\"\n  close_window\n  exit 3");
+        assert!(a < b && b < c && c < d && d < e);
+        assert!(!text.contains("lines above"));
         assert!(text.contains("|| fail 1 "));
         let w = render(
             &report_for(OsKind::Windows, "C:\\src"),
@@ -1514,6 +2064,9 @@ mod tests {
         )
         .unwrap();
         assert!(w.contains("Stop-Failed 1 "));
+        assert!(w.contains("Write-Host 'Everything before it is done and kept.'"));
+        assert!(w.contains("  Write-Host $Log\r\n"));
+        assert!(!w.contains("lines above"));
         assert!(w.contains("Start-Transcript"));
     }
 }

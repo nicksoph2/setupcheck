@@ -1,12 +1,12 @@
 {
   "results_format": 1,
   "checker_version": "0.0.1-alpha",
-  "checked_at": "2026-12-04T14:53:50Z",
+  "checked_at": "2026-12-04T16:26:19Z",
   "ready": false,
   "headline": "1 thing to fix",
   "counts": {
     "ready": 17,
-    "needs_attention": 8,
+    "needs_attention": 6,
     "missing": 1
   },
   "app": {
@@ -64,7 +64,7 @@
       "item_id": "rust-pinned",
       "name": "Rust 1.99.1 (the exact version SolidCraft asks for)",
       "what_to_do": "Rust's installer normally fetches this by itself the first time the app is built. Installing it now saves that wait.",
-      "command": "rustup toolchain install 1.99.1 --profile minimal --component rustfmt,clippy --target wasm32-unknown-unknown",
+      "command": "rustup toolchain install 1.99.1 --profile minimal --component rustfmt,clippy",
       "optional": false
     },
     {
@@ -72,7 +72,7 @@
       "item_id": "source-code",
       "name": "SolidCraft's source code",
       "what_to_do": "Make your own public copy of SolidCraft on GitHub (a \"fork\") and download the code to this computer (a \"clone\"), into /tmp/setupcheck-sample-src/solidcraft. The copy on GitHub is public, like the app itself. Sign in to GitHub first: you must be signed in before your copy can be made.",
-      "command": "mkdir -p \"/tmp/setupcheck-sample-src\"\ncd \"/tmp/setupcheck-sample-src\"\ngh repo fork tangency-labs/solidcraft --clone",
+      "command": "mkdir -p \"/tmp/setupcheck-sample-src\"\ncd \"/tmp/setupcheck-sample-src\"\ngh repo fork tangency-labs/solidcraft --clone -- --filter=blob:none --progress",
       "optional": false
     },
     {
@@ -82,9 +82,11 @@
       "what_to_do": "The code must be downloaded before SolidCraft can be built. Nothing to type here.",
       "command": null,
       "optional": false
-    },
+    }
+  ],
+  "optional_extras": [
     {
-      "number": 5,
+      "number": 1,
       "item_id": "tool-trunk",
       "name": "Trunk (web build tool)",
       "what_to_do": "Install Trunk (web build tool).",
@@ -130,6 +132,10 @@
       }
     ]
   },
+  "code_size_kb": null,
+  "disk_gb": null,
+  "disk_low": null,
+  "disk_too_low": false,
   "script": {
     "status": "script",
     "file_name": "Get ready for SolidCraft.sh",
@@ -159,7 +165,7 @@
         "why": "Without it, the first build of the app stops to download it first, which adds several minutes. Nothing else goes wrong.",
         "how_long": "about 2 to 10 minutes",
         "asks": "Nothing.",
-        "command": "rustup toolchain install 1.99.1 --profile minimal --component rustfmt,clippy --target wasm32-unknown-unknown"
+        "command": "rustup toolchain install 1.99.1 --profile minimal --component rustfmt,clippy"
       },
       {
         "number": 3,
@@ -169,20 +175,10 @@
         "why": "Without it, there is nothing for you or your assistant to change, build or try.",
         "how_long": "from under a minute to several minutes",
         "asks": "Nothing.",
-        "command": "mkdir -p \"/tmp/setupcheck-sample-src\"\ncd \"/tmp/setupcheck-sample-src\"\ngh repo fork tangency-labs/solidcraft --clone"
+        "command": "mkdir -p \"/tmp/setupcheck-sample-src\"\ncd \"/tmp/setupcheck-sample-src\"\ngh repo fork tangency-labs/solidcraft --clone -- --filter=blob:none --progress"
       },
       {
         "number": 4,
-        "item_id": "tool-trunk",
-        "title": "installing Trunk (web build tool)",
-        "what": "Trunk (web build tool) is a tool that SolidCraft uses.",
-        "why": "Builds the optional web version of SolidCraft.",
-        "how_long": "about 5 to 20 minutes",
-        "asks": "Nothing.",
-        "command": "cargo install trunk --locked"
-      },
-      {
-        "number": 5,
         "item_id": "build",
         "title": "building SolidCraft",
         "what": "Building turns SolidCraft's code into a program on this computer.",
@@ -226,7 +222,7 @@
           "what": "Free disk space is how much room is left on the drive where the app's code will be kept.",
           "why": "Without enough free space, downloading or building the app stops part way with an error.",
           "status": "ready",
-          "found": "55 GB free on the drive of /tmp/setupcheck-sample-src. The app file does not say how much is needed.",
+          "found": "54 GB free on the drive of /tmp/setupcheck-sample-src. The app file does not say how much is needed.",
           "optional": false,
           "fix": null
         },
@@ -430,7 +426,7 @@
             ],
             "what_happens": "It downloads parts of Rust from the internet (often a few hundred megabytes). It usually takes 2 to 10 minutes. Lines showing the download progress appear; that is normal. It asks no questions.",
             "how_to_tell": "It has worked when the line you can type on comes back and no line starts with \"error\". Then check again: copy the command under \"Check again\" and run it in a terminal window. This item then shows \"Ready\".",
-            "command": "rustup toolchain install 1.99.1 --profile minimal --component rustfmt,clippy --target wasm32-unknown-unknown",
+            "command": "rustup toolchain install 1.99.1 --profile minimal --component rustfmt,clippy",
             "more_commands": [
               {
                 "label": "Check again",
@@ -448,12 +444,10 @@
                 "--profile",
                 "minimal",
                 "--component",
-                "rustfmt,clippy",
-                "--target",
-                "wasm32-unknown-unknown"
+                "rustfmt,clippy"
               ],
               "asks_for_password": false,
-              "text": "rustup toolchain install 1.99.1 --profile minimal --component rustfmt,clippy --target wasm32-unknown-unknown",
+              "text": "rustup toolchain install 1.99.1 --profile minimal --component rustfmt,clippy",
               "run_in": null,
               "what_happens": "It downloads parts of Rust from the internet (often a few hundred megabytes). It usually takes 2 to 10 minutes. Lines showing the download progress appear; that is normal. It asks no questions.",
               "how_to_tell": "It has worked when the line you can type on comes back and no line starts with \"error\".",
@@ -523,10 +517,10 @@
           "id": "rust-target-wasm32-unknown-unknown",
           "name": "Rust support for web browsers (wasm32-unknown-unknown)",
           "what": "Support in Rust for building programs for another kind of system (a \"target\"), here wasm32-unknown-unknown.",
-          "why": "Without it, building SolidCraft stops with an error, because it is also built for web browsers (wasm32-unknown-unknown).",
+          "why": "Without it, only the optional version of SolidCraft for web browsers (wasm32-unknown-unknown) cannot be built; the normal app is not affected.",
           "status": "needs-attention",
           "found": "This comes with Rust 1.99.1 (see that item).",
-          "optional": false,
+          "optional": true,
           "fix": {
             "advice": "Nothing to do here. This is installed together with Rust 1.99.1.",
             "steps": [
@@ -624,7 +618,7 @@
           "what": "The folder on this computer where SolidCraft's code will be kept, in a folder of its own.",
           "why": "Without it, the checker does not know where to put SolidCraft's code.",
           "status": "ready",
-          "found": "/tmp/setupcheck-sample-src (it does not exist yet; it will be made when the code is downloaded).",
+          "found": "/tmp/setupcheck-sample-src (it does not exist yet; it will be made when the code is downloaded). Its drive has 54 GB free.",
           "optional": false,
           "fix": null
         },
@@ -647,7 +641,7 @@
             ],
             "what_happens": "The first line makes the folder (if it already exists, nothing happens). The second line moves the terminal window into it. The third line makes your own copy of the app on GitHub (a \"fork\") if you do not have one yet, then downloads the code to this computer (a \"clone\"), into a new folder named after the app. It asks no questions. It takes from under a minute to several minutes, depending on the size of the app and your internet connection. Lines such as \"Cloning into\" and \"Receiving objects\" show the progress; that is normal.",
             "how_to_tell": "It has worked when it says that it cloned your copy (for example \"Cloned fork\") and no line starts with \"error\" or \"failed\". Then check again: copy the command under \"Check again\" and run it in a terminal window. This item then shows \"Ready\".",
-            "command": "mkdir -p \"/tmp/setupcheck-sample-src\"\ncd \"/tmp/setupcheck-sample-src\"\ngh repo fork tangency-labs/solidcraft --clone",
+            "command": "mkdir -p \"/tmp/setupcheck-sample-src\"\ncd \"/tmp/setupcheck-sample-src\"\ngh repo fork tangency-labs/solidcraft --clone -- --filter=blob:none --progress",
             "more_commands": [
               {
                 "label": "Check again",
@@ -656,7 +650,7 @@
             ],
             "covered_by": null,
             "install": null,
-            "do_it_yourself": "mkdir -p \"/tmp/setupcheck-sample-src\"\ncd \"/tmp/setupcheck-sample-src\"\ngh repo fork tangency-labs/solidcraft --clone",
+            "do_it_yourself": "mkdir -p \"/tmp/setupcheck-sample-src\"\ncd \"/tmp/setupcheck-sample-src\"\ngh repo fork tangency-labs/solidcraft --clone -- --filter=blob:none --progress",
             "link": null
           }
         }

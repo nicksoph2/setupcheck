@@ -28,8 +28,10 @@ minimum = "1.95"
 # Rustup fetches them by itself the first time the app is built.
 pinned = "1.99.1"
 components = ["rustfmt", "clippy"]
-targets = ["wasm32-unknown-unknown"]
-optional_targets = []
+# The pinned Rust lists the web-browser target (wasm32-unknown-unknown). It is only for the
+# web build, and Rust fetches it by itself if it is ever needed, so it is not asked for here.
+targets = []
+optional_targets = ["wasm32-unknown-unknown"]
 
 [[tools]]
 id = "trunk"

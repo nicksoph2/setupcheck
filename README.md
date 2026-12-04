@@ -49,6 +49,10 @@ Apple. Only click Open Anyway for a file you downloaded from this page.
 
 ## Linux
 
+There are two ways. Use whichever you find easier.
+
+### Using the GUI
+
 1. Click this link to download the file: **[setupcheck-linux.zip](https://github.com/nicksoph2/setupcheck/releases/download/v0.01-alpha/setupcheck-linux.zip)**
 2. Open your **Downloads** folder in the Files app.
 3. Right-click the zip file and click **Extract** (it may say **Extract Here**). Open the new folder.
@@ -63,6 +67,26 @@ Apple. Only click Open Anyway for a file you downloaded from this page.
 7. It asks which folder the app's code should go in. Press **Enter** to use the folder it suggests. To pick a different folder, type **b** and press **Enter**, then choose the folder in the window that opens.
 8. It lists what it will do to get your computer ready. Press **Enter** and it does it for you. It may ask for your password, and it asks you to sign in to GitHub.
 9. When it finishes, a page opens in your web browser and shows the result.
+
+If step 4 does not work because there is no **Open in Terminal**, use the command line way below.
+
+### Using the command line
+
+1. Open a terminal window: press **Ctrl**, **Alt** and **T** together. If nothing opens, open the app called **Terminal** or **Konsole** from your list of apps.
+2. Copy the four lines below. Click in the terminal window, press **Ctrl**, **Shift** and **V** together to paste them, then press **Enter**.
+
+   ```
+   mkdir -p ~/setupcheck && cd ~/setupcheck
+   wget -O setupcheck-linux.zip https://github.com/nicksoph2/setupcheck/releases/download/v0.01-alpha/setupcheck-linux.zip || curl -L -o setupcheck-linux.zip https://github.com/nicksoph2/setupcheck/releases/download/v0.01-alpha/setupcheck-linux.zip
+   python3 -m zipfile -e setupcheck-linux.zip .
+   chmod +x setupcheck && ./setupcheck
+   ```
+
+   This downloads setupcheck into a folder called **setupcheck** in your home folder, unpacks it and starts it.
+3. It shows a numbered list of apps. Type the number of your app and press **Enter**.
+4. It asks which folder the app's code should go in. Press **Enter** to use the folder it suggests. To pick a different folder, type **b** and press **Enter**, then choose the folder in the window that opens.
+5. It lists what it will do to get your computer ready. Press **Enter** and it does it for you. It may ask for your password, and it asks you to sign in to GitHub.
+6. When it finishes, a page opens in your web browser and shows the result.
 
 ---
 

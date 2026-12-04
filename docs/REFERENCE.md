@@ -69,9 +69,15 @@ Extra choices:
      is needed."
   2. **What the script does:** its steps in order, each with what it is, why it is
      needed, how long it takes, what it asks for, and the command it runs.
-  3. **What is missing from this computer:** every item that is not ready, numbered in
-     the order it must be done, with full instructions to do it by hand.
+  3. **What is missing from this computer:** every needed item that is not ready,
+     numbered in the order it must be done, with full instructions to do it by hand.
   4. **The full report:** every item and its result.
+
+  Optional items (optional tools and `optional_targets`) are never shown to the
+  person: not in the terminal, not on the page, never steps of the script, never
+  offered in setupcheck's window or with `--fix`, and not counted. A computer where
+  only optional items are missing is ready, and no script is written. They are in
+  the JSON results only (`optional_extras`), for an AI assistant or a maintainer.
   It ends with the whole command to check again.
 * **A results page**, `<app>-setup-check.html`: one self-contained file with nothing
   loaded from the internet, in the same four sections. Every command has a Copy button beside it; this is the page's only small
@@ -100,8 +106,35 @@ Extra choices:
 
 In this order:
 
-1. **Your computer:** operating system and version, chip type, free disk space on the
-   drive of the folder for source code (or of your home folder when there is none), memory, and whether `github.com` and `index.crates.io` can be reached.
+**Free disk space** is measured on the drive of the folder for source code, and on the
+drive of your home folder as well when that is a different drive (Rust and the
+packages it downloads go there). With no folder chosen, the home drive is measured as
+the drive of the code. When the app file gives `resources.disk_gb`, that figure is
+used for the drive of the code: less is "missing". Otherwise, and always for the home
+drive, two built-in floors are used. They are general guidance for building a Rust
+desktop app, not figures measured for any app, and are named constants in the code
+(`DISK_ATTENTION_GB` and `DISK_MISSING_GB` in `src/platform.rs`):
+
+* less than **10 GB** free: "needs attention" ("This may not be enough.");
+* less than **3 GB** free: "missing" ("This is not enough to go on.").
+
+Both say: "The app's code, Rust and the build together commonly need several GB, and
+a build that runs out of room stops part-way." What to do: free up space (empty the
+bin, remove large files you no longer need); or choose a folder on a drive with more
+room; on a virtual machine, give it a bigger disk in the virtual machine program's
+settings.
+
+Before anything starts, the offer in setupcheck's window shows, below the list of
+steps and just above the question, "Warning: there may not be enough disk space:
+<figures>. <the sentence above>" when a drive is below the upper floor. Below the lower
+floor it does not offer to start: it says "setupcheck will not start the steps: there
+is not enough disk space (<figures>). ...", then what to do, then "Then start
+setupcheck again." The script, started by double-click, does the same check at its
+start (ending with exit code 5 when there is too little room, after "Then start this
+script again.").
+
+1. **Your computer:** operating system and version, chip type, free disk space (see
+   below), memory, and whether `github.com` and `index.crates.io` can be reached.
    Reachability is a plain connection to port 443; no data is sent. (If the computer
    uses a web proxy, a failed connection is shown as "needs attention", because the
    simple test cannot tell for sure.)
@@ -202,9 +235,25 @@ What it does when started:
    name and email, the sign-in in the web browser, and yes or no before the build.
 4. For each step prints "Step 3 of 7: installing Git", what it is, why, how long it
    takes and what is normal, then runs it.
-5. Stops at the first step that fails (ending with exit code 3), says which step
-   failed and that nothing after it was done, and what to do next, with the name of
-   its log file.
+5. Stops at the first step that fails (ending with exit code 3) and says, in this
+   order: which step failed; "Everything before it is done and kept."; then what it
+   finds about the disk (below); "Start
+   setupcheck again at any time: it checks this computer and carries on from what is
+   still missing."; and "For help, show this file to an AI assistant, or attach it to
+   a report on <App>'s Issues page (<link>):" followed by the full path of its log
+   file. If the app fails when started at the end, it says the same about the log.
+
+   **The disk after a failed step.** The script looks at the last part of its own
+   log for the system's out-of-space messages ("No space left on device", "Disk
+   quota exceeded", "There is not enough space on the disk", "not enough space",
+   case ignored), and measures the free space now on the drive of the code and the
+   home drive. If a message is found, or a drive has under 1 GB free
+   (`DISK_FULL_GB`), it says "This computer has run out of disk space: that is why
+   this step failed.", then "Free disk space now: <figures>.", then what to do.
+   Otherwise it adds only "Free disk space now: <figures>.", so a reader can rule
+   the disk out. Going through the items with `--fix` does the same after any
+   failed command, from the free space now (its output went to the window, so there
+   is no log to search).
 6. Keeps a log file beside itself (`Get ready for <App>.log`).
 7. At the end runs setupcheck again for the same app file and source folder (with
    the full path of the setupcheck that wrote it), with `--check-only` and
@@ -330,7 +379,11 @@ The checks:
 
 * **Folder for the source code:** it exists, or the folder it would go in exists, and it
   can be written to (checked without writing anything). If it cannot be written to,
-  it is "missing".
+  it is "missing". It also says how much space is free on that folder's drive ("Its
+  drive has 410 GB free."). Right after the folder is chosen (by Enter, the folder
+  window, a dragged or typed folder, or `--source-folder`) setupcheck says the same
+  in one line: "The drive of <folder> has 410 GB free." Figures below 10 GB have one
+  decimal ("5.1 GB").
 * **<App>'s source code:** if `<folder>/<repo>` is already there, setupcheck reads its
   `.git/config` (it never runs anything in that folder) and says "already downloaded"
   when it is linked to the app's repository or to your own copy, or that a folder with
@@ -341,19 +394,54 @@ The checks:
   ```
   mkdir -p "/home/you/Projects"
   cd "/home/you/Projects"
-  gh repo fork storytold/artcraft --clone
+  gh repo fork storytold/artcraft --clone -- --filter=blob:none --progress
   ```
 
   (On Windows the first line is `mkdir "C:\Users\you\Projects"`.) `gh repo fork --clone`
   makes your own copy of the app on GitHub (if you have none), downloads it, and links
-  the download to both your copy and the app's own repository.
+  the download to both your copy and the app's own repository. The words after `--`
+  go to git:
+
+  * `--filter=blob:none` makes the download much smaller. Git brings the current
+    version of every file and the whole list of past changes (who changed what, and
+    when), but not every old version of every file. Nothing is lost: if an older
+    version of a file is ever needed (for example to look at an old change), git
+    fetches it from GitHub at that moment. Building, changing the code and sending
+    changes all work as usual.
+  * `--progress` makes git show the download moving ("Receiving objects: 45%"), even
+    though the script's output also goes to its log. In the window the figures count
+    up in place on one line. In the log file each update is kept, separated by a
+    carriage return, so a text editor may show them as one long line (or with `^M`
+    marks); the last figure on that line is where it finished.
+
+  **Before the download**, the script and `--fix` say where the code will go, how
+  much space that drive has free now, and how big the app's code is on GitHub
+  ("The download is up to about 1.5 GB: that is the size of <App>'s code on GitHub.
+  It is usually less, because only the current version of each file comes down.").
+  The size comes from GitHub with one fixed, read-only command, built from the
+  checked repository link: `gh api repos/<owner>/<repo> --jq .size` (in kilobytes;
+  it needs the GitHub sign-in). setupcheck asks it when it checks; the script asks it
+  itself when it reaches the download, after the sign-in. When it cannot be had:
+  "How big <App>'s code is could not be found out from GitHub, so the size of the
+  download is not known." Then: "Building <App> needs a good deal more room than the
+  code itself", with ": the app file says to allow about N GB in all." when the app
+  file gives `resources.disk_gb`. When the free space is less than the size (or than
+  `disk_gb`), it says "There may not be enough room: the drive has X free, and <App>
+  needs about Y." Then it asks, apart from the one start question: "Download <App>'s
+  code now?" (yes, or just Enter to stop). On no it says "The code was not
+  downloaded. <App> cannot be built without it. When you are ready, start setupcheck
+  again: it carries on from here." In the script it then runs its last check and ends
+  normally with exit code 4 (not a failed step); setupcheck, when it started the
+  script, says "You chose not to download <App>'s code now. Everything before that is
+  done and kept. When you are ready, start setupcheck again: it carries on from
+  here." With `--fix` it stops going through the items there.
 
   The "get ready" script does the same as one of its steps (after the GitHub sign-in,
   when that is needed). With `--fix`, when you are signed in to GitHub, it is also
   offered as one more item: setupcheck first says plainly that it will make a
   public copy of the app under your GitHub account (if you have none) and download the
   code into `<folder>/<repo>`, then asks yes or no. On yes it makes the folder if
-  needed and runs `gh repo fork <owner>/<repo> --clone` in it. When you are not signed
+  needed and runs `gh repo fork <owner>/<repo> --clone -- --filter=blob:none --progress` in it. When you are not signed
   in, it is not offered; sign in comes first.
 
 ## Installing what is missing
@@ -464,9 +552,9 @@ goes through the items one at a time.
 Going through the items, setupcheck takes them one at a time, in the order they must be
 done (the installer before what it installs, Git and the GitHub sign-in before your own
 copy of the app, Rust before tools that Rust builds, the download before the build;
-optional items last). For each one it shows what it is, what was found, why it is
+optional items are never offered). For each one it shows what it is, what was found, why it is
 needed, the exact command and what will happen, then asks (`Install ... now?`,
-`Make your copy and download the code now?` or `Build <App> now?`, yes or no). Only a
+`Download <App>'s code now?` or `Build <App> now?`, yes or no). Only a
 clear `yes` (or `y`) runs it. Afterwards it checks everything again, saves the new
 results and adds to the install record.
 
@@ -503,13 +591,17 @@ These are built into the program:
   fixed command built into setupcheck (see "The get ready script"); nothing from an
   app file goes into them. They are the only commands run through a shell
   (`/bin/bash -c` and `sh -c`, with that fixed text).
+* **The size of the app's code** is asked of GitHub with one fixed, read-only
+  command, `gh api repos/<owner>/<repo> --jq .size`, built from the checked
+  repository link, by setupcheck when it checks and by the script before the
+  download. Nothing from an app file goes into it except the checked owner and name.
 * **Install commands come only from the program's own fixed list of installers:**
   the two official installers above,
   `rustup` (`toolchain install`, `component add`, `target add`, `default`, `update`),
   `cargo install --locked`, `winget install`, `brew install`, `xcode-select --install`,
   `apt-get install` (and `apt-get update` in the script), `dnf install` and
   `pacman -S` through `sudo`, and
-  `gh repo fork <owner>/<repo> --clone` (run in the folder for source code; the
+  `gh repo fork <owner>/<repo> --clone -- --filter=blob:none --progress` (run in the folder for source code; the
   repository comes only from the app file's checked `links.repository`). With `sudo` your
   computer asks for your password itself; setupcheck never reads, asks for or stores a
   password.
@@ -637,7 +729,7 @@ incomplete). An empty Windows or macOS list is not treated this way.
 
 | Field | Meaning |
 |---|---|
-| `disk_gb` | Free disk space needed, in GB. Less is "missing". `0` or left out means not known. |
+| `disk_gb` | Free disk space needed on the drive of the code, in GB. Less is "missing". `0` or left out means not known: then the built-in floors are used (10 GB "needs attention", 3 GB "missing"). |
 | `memory_gb` | Memory needed, in GB. Less is "needs attention". `0` or left out means not known. |
 
 ### `[build]` (optional) — the app's own commands
@@ -838,8 +930,16 @@ Field notes:
 * `check_again_command` is the whole command that checks this computer again, ready to
   paste (the full path of setupcheck and of the app file, quoted when they contain
   spaces). `how_to_paste` is the "How to paste a command" guide for this system.
-* `next_steps` lists every item that is not ready and has something to do, numbered in
-  the order it must be done (optional items last), each with the main command to copy.
+* `next_steps` lists every needed item that is not ready and has something to do,
+  numbered in the order it must be done, each with the main command to copy.
+  `optional_extras` lists the optional items that are not ready, numbered on their
+  own, in the same form. They are not needed to build the app and are never shown to
+  the person: this list is for an AI assistant or a maintainer. `counts` leaves
+  optional items out. `code_size_kb` is the size of the app's repository on GitHub
+  in kilobytes, or `null` when it could not be had; `disk_gb` is the app file's
+  `resources.disk_gb`, or `null`. `disk_low` is the free space in words when a drive
+  is below its floor (else `null`), and `disk_too_low` is `true` below the lower
+  floor (nothing is then offered).
 * `script` describes the "get ready" script: `status` (`script`, `ready` when nothing
   needs doing, `nothing-to-script` when what is left cannot be scripted, `refused`
   when a value could not be made safe), `file_name`, `file_path`, `how_to_start`

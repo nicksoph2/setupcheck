@@ -691,6 +691,9 @@ pub fn run_loaded(sys: &dyn System, args: &Args, text: &str, mut source: AppFile
             return 2;
         }
     };
+    if let Some(f) = &source_folder {
+        sys.say(&crate::platform::free_space_words(sys, f));
+    }
     let check_again = whole_command(sys, &check_again_words(args, &source));
     let mut rerun_words = vec![this_program()];
     rerun_words.extend(match source.kind {
@@ -749,6 +752,18 @@ pub fn run_loaded(sys: &dyn System, args: &Args, text: &str, mut source: AppFile
     let mut ready = report.ready;
     let offer = !args.check_only && !args.fix && !started_by_script && sys.is_terminal();
     match offer.then(|| script_to_offer(sys, &report)).flatten() {
+        Some(_) if report.disk_too_low => {
+            // Too little room to go on: say why and what to do, and offer nothing.
+            sys.say("");
+            for line in crate::script::too_little_room_lines(
+                report.disk_low.as_deref().unwrap_or_default(),
+                "Then start setupcheck again.",
+            ) {
+                sys.say(&line);
+            }
+            let opened = open_page(sys, args, &html_path);
+            last_line = what_next(&report, opened, &page);
+        }
         Some((path, name, folder, start_command)) => {
             let ran = get_ready_now(
                 sys,
@@ -774,13 +789,17 @@ pub fn run_loaded(sys: &dyn System, args: &Args, text: &str, mut source: AppFile
                             sys.say(&format!("All the steps worked, and the last check found nothing missing for {}.", report.app.name));
                             ready = true;
                         }
+                        Some(4) => {
+                            sys.say(&format!("You chose not to download {}'s code now. Everything before that is done and kept. When you are ready, start setupcheck again: it carries on from here.", report.app.name));
+                            ready = false;
+                        }
                         Some(1) => {
                             sys.say("The steps are done, but the last check found things that are still needed (for example a build you left for later). The results page lists them.");
                             ready = false;
                         }
                         other => {
                             sys.say(match other {
-                                Some(3) => "A step did not work, so the steps stopped there. The lines above say what went wrong.",
+                                Some(3) => "A step did not work, so the steps stopped there. Everything before it is done and kept. The message just above says which step, and where its log file is.",
                                 None => "The get-ready steps could not be started.",
                                 _ => "The steps stopped before the end.",
                             });
@@ -877,6 +896,9 @@ fn offer_lines(report: &Report) -> Vec<String> {
         ),
     ];
     v.extend(crate::script::step_list_lines(&plan, os));
+    if let Some(figures) = &report.disk_low {
+        v.push(crate::script::low_room_warning(figures));
+    }
     v
 }
 
@@ -1024,10 +1046,10 @@ mod tests {
         let f = dir.join("demo.toml");
         std::fs::write(&f, crate::appfile::SAMPLE).unwrap();
         let mut s = crate::fake::healthy(crate::system::OsKind::Macos);
-        s.commands.remove("trunk --version");
+        s.commands.remove("node --version");
         s.after_install.insert(
-            "cargo install trunk --locked".into(),
-            vec![("trunk --version".into(), crate::fake::ok("trunk 0.21.4\n"))],
+            "brew install node".into(),
+            vec![("node --version".into(), crate::fake::ok("v24.13.0\n"))],
         );
         s.answer(true);
         let args = vec![
@@ -1040,11 +1062,11 @@ mod tests {
         assert_eq!(run(&s, &args), 0);
         assert_eq!(
             *s.ran_visible.borrow(),
-            vec!["cargo install trunk --locked".to_string()]
+            vec!["brew install node".to_string()]
         );
         let log = std::fs::read_to_string(dir.join("demo-install-log.txt")).unwrap();
         assert!(
-            log.contains("ran \"cargo install trunk --locked\": It finished."),
+            log.contains("ran \"brew install node\": It finished."),
             "{log}"
         );
         assert!(
@@ -1117,7 +1139,7 @@ mod tests {
             std::env::temp_dir().join(format!("setupcheck-test-{tag}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let mut s = crate::fake::healthy(crate::system::OsKind::Macos);
-        s.commands.remove("trunk --version");
+        s.commands.remove("node --version");
         add_checkout(&mut s, "/Users/sam/Projects");
         s.cmd("cargo check -p demo --locked", crate::fake::ok(""));
         for a in answers {
@@ -1152,7 +1174,7 @@ mod tests {
         assert!(!s.questions.borrow().iter().any(|q| q.contains("trust")));
         assert_eq!(
             *s.ran_visible.borrow(),
-            vec!["cargo install trunk --locked".to_string()]
+            vec!["brew install node".to_string()]
         );
         assert!(s
             .ran
@@ -1176,7 +1198,7 @@ mod tests {
         assert_eq!(q.iter().filter(|x| x.contains("trust")).count(), 1);
         assert_eq!(
             *s.ran_visible.borrow(),
-            vec!["cargo install trunk --locked".to_string()]
+            vec!["brew install node".to_string()]
         );
         assert!(s
             .ran
@@ -1576,6 +1598,28 @@ mod tests {
     }
 
     #[test]
+    fn the_free_space_of_the_chosen_folder_is_said_at_once() {
+        let dir = temp("space");
+        let s = crate::fake::healthy(crate::system::OsKind::Linux);
+        run_loaded(
+            &s,
+            &demo_args(
+                &dir,
+                &["--check-only", "--source-folder", "/home/sam/Projects"],
+            ),
+            crate::appfile::SAMPLE,
+            local_source(),
+        );
+        assert!(s
+            .said
+            .borrow()
+            .contains(&"The drive of /home/sam/Projects has 410 GB free.".to_string()));
+        let html = std::fs::read_to_string(dir.join("demo-setup-check.html")).unwrap();
+        assert!(html.contains("Its drive has 410 GB free."));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn remembered_folder_is_the_default_and_is_used_without_a_terminal() {
         let dir = temp("remember");
         let mut s = crate::fake::healthy(crate::system::OsKind::Linux);
@@ -1798,6 +1842,20 @@ mod tests {
     }
 
     #[test]
+    fn choosing_not_to_download_is_not_a_failure() {
+        let (mut s, dir, args) = offer_setup(crate::system::OsKind::Linux, "offer-nodl");
+        s.attached_code = Some(4);
+        s.text_answers.borrow_mut().push_back(String::new());
+        run_loaded(&s, &args, crate::appfile::SAMPLE, local_source());
+        let said = s.said.borrow();
+        assert!(said.iter().any(|l| l == "You chose not to download Demo's code now. Everything before that is done and kept. When you are ready, start setupcheck again: it carries on from here."));
+        assert!(!said.iter().any(|l| l.contains("did not work")));
+        // The script's own last check has opened the page.
+        assert_eq!(pages_opened(&s), 0);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn no_open_is_passed_on_to_the_scripts_last_check() {
         let (mut s, dir, mut args) = offer_setup(crate::system::OsKind::Linux, "offer-noopen");
         args.no_open = true;
@@ -1816,6 +1874,83 @@ mod tests {
         assert_eq!(pages_opened(&inner), 0);
         std::fs::remove_dir_all(&dir).unwrap();
         std::fs::remove_dir_all(&dir2).unwrap();
+    }
+
+    fn set_home_free(s: &mut crate::fake::FakeSystem, os: crate::system::OsKind, gb: f64) {
+        use crate::system::OsKind;
+        let kb = (gb * 1e9 / 1024.0) as u64;
+        let df = |home: &str| {
+            (
+                format!("df -Pk {home}"),
+                crate::fake::ok(&format!("Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/sda1 900000000 1000 {kb} 20% /\n")),
+            )
+        };
+        let (k, v) = match os {
+            OsKind::Linux => df("/home/sam"),
+            OsKind::Macos => df("/Users/sam"),
+            _ => (
+                "powershell -NoProfile -NonInteractive -Command (Get-PSDrive -Name C).Free"
+                    .to_string(),
+                crate::fake::ok(&format!("{}\r\n", (gb * 1e9) as u64)),
+            ),
+        };
+        s.cmd(&k, v);
+    }
+
+    #[test]
+    fn low_disk_space_is_warned_above_the_question_and_too_little_stops_the_offer() {
+        use crate::system::OsKind;
+        let text = crate::appfile::SAMPLE.replace("disk_gb = 10\n", "");
+        for os in [OsKind::Linux, OsKind::Macos, OsKind::Windows] {
+            // 6 GB: the offer comes, with the warning just above the question.
+            let (mut s, dir, args) = offer_setup(os, "low-room");
+            set_home_free(&mut s, os, 6.0);
+            run_loaded(&s, &args, &text, local_source());
+            let said = s.said.borrow().clone();
+            // The folder used by `offer_setup`. (On the fake Mac it is not on any
+            // drive, so the warning names the home folder's drive there.)
+            let home = if os == OsKind::Windows {
+                "C:\\Users\\sam\\Projects"
+            } else {
+                "/home/sam/Projects"
+            };
+            let warn = said
+                .iter()
+                .position(|l| {
+                    l.starts_with(
+                        "Warning: there may not be enough disk space: 6.0 GB free on the drive of ",
+                    )
+                })
+                .unwrap_or_else(|| panic!("{os:?}: {said:?}"));
+            assert!(said[warn].ends_with(". The app's code, Rust and the build together commonly need several GB, and a build that runs out of room stops part-way."));
+            assert!(
+                said[warn].contains(home) || os == OsKind::Macos,
+                "{}",
+                said[warn]
+            );
+            let normal = said
+                .iter()
+                .position(|l| l.starts_with("Some steps take a long time"))
+                .unwrap();
+            assert!(normal < warn);
+            assert_eq!(s.questions.borrow().len(), 1, "{os:?}");
+            std::fs::remove_dir_all(&dir).unwrap();
+
+            // 2 GB: no offer; it says why and what to do.
+            let (mut s, dir, args) = offer_setup(os, "no-room");
+            set_home_free(&mut s, os, 2.0);
+            s.text_answers.borrow_mut().push_back(String::new()); // would be Enter
+            run_loaded(&s, &args, &text, local_source());
+            assert!(s.questions.borrow().is_empty(), "{os:?}");
+            assert!(s.attached.borrow().is_empty());
+            let said = s.said.borrow();
+            assert!(said.iter().any(|l| l.starts_with("setupcheck will not start the steps: there is not enough disk space (2.0 GB free on the drive of ")), "{os:?}: {said:?}");
+            assert!(said
+                .iter()
+                .any(|l| l.starts_with("  3. On a virtual machine: give it a bigger disk")));
+            assert!(said.iter().any(|l| l == "Then start setupcheck again."));
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
     }
 
     #[test]
@@ -1863,7 +1998,7 @@ mod tests {
         run_loaded(&s, &args, crate::appfile::SAMPLE, local_source());
         assert_eq!(s.attached.borrow().len(), 1);
         let said = s.said.borrow();
-        assert!(said.iter().any(|l| l == "A step did not work, so the steps stopped there. The lines above say what went wrong."));
+        assert!(said.iter().any(|l| l == "A step did not work, so the steps stopped there. Everything before it is done and kept. The message just above says which step, and where its log file is."));
         assert!(said
             .iter()
             .any(|l| l.starts_with("setupcheck is checking this computer again")));
@@ -2107,7 +2242,7 @@ mod tests {
         s.dir("/home/sam/Projects", true);
         s.cmd("df -Pk /home/sam/Projects", crate::fake::ok("Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/sda1 500000000 100000000 400000000 20% /\n"));
         s.after_install_paths.insert(
-            "gh repo fork example/demo --clone".into(),
+            "gh repo fork example/demo --clone -- --filter=blob:none --progress".into(),
             vec![
                 ("/home/sam/Projects/demo".into(), None),
                 (
@@ -2132,7 +2267,8 @@ mod tests {
             vec![
                 (
                     "/home/sam/Projects".to_string(),
-                    "gh repo fork example/demo --clone".to_string()
+                    "gh repo fork example/demo --clone -- --filter=blob:none --progress"
+                        .to_string()
                 ),
                 (
                     "/home/sam/Projects/demo".to_string(),

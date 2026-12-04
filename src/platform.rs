@@ -117,6 +117,13 @@ pub fn home_dir(sys: &dyn System) -> Option<String> {
 /// Free disk space on the drive of `folder` (or of the home folder), in bytes.
 /// A folder that does not exist yet is measured at its nearest existing parent.
 pub fn free_disk_bytes(sys: &dyn System, folder: Option<&str>) -> Option<u64> {
+    drive_space(sys, folder).map(|(_, b)| b)
+}
+
+/// The drive of `folder` (or of the home folder) and its free space in bytes. The
+/// drive is named by its letter on Windows and by where it is mounted elsewhere,
+/// so two folders on the same drive give the same name.
+pub fn drive_space(sys: &dyn System, folder: Option<&str>) -> Option<(String, u64)> {
     let home = match folder {
         Some(f) => nearest_existing(sys, f)?,
         None => home_dir(sys)?,
@@ -129,15 +136,65 @@ pub fn free_disk_bytes(sys: &dyn System, folder: Option<&str>) -> Option<u64> {
                 "powershell",
                 &["-NoProfile", "-NonInteractive", "-Command", &script],
             )?;
-            out.stdout.trim().parse().ok()
+            Some((
+                letter.to_ascii_uppercase().to_string(),
+                out.stdout.trim().parse().ok()?,
+            ))
         }
         OsKind::Macos | OsKind::Linux => {
             let out = sys.run("df", &["-Pk", &home])?;
             let line = out.stdout.lines().nth(1)?;
-            let kb: u64 = line.split_whitespace().nth(3)?.parse().ok()?;
-            Some(kb * 1024)
+            let words: Vec<&str> = line.split_whitespace().collect();
+            let kb: u64 = words.get(3)?.parse().ok()?;
+            let mount = words.get(5..).map(|w| w.join(" ")).unwrap_or_default();
+            Some((mount, kb * 1024))
         }
         OsKind::Other => None,
+    }
+}
+
+/// Below this much free space (in GB) a drive "needs attention", when the app file
+/// does not say how much the app needs. General guidance for building a Rust
+/// desktop app, not a measured figure for any app.
+pub const DISK_ATTENTION_GB: f64 = 10.0;
+/// Below this much free space (in GB) a drive is "missing": not enough to go on.
+pub const DISK_MISSING_GB: f64 = 3.0;
+/// Below this much free space (in GB), after a failed step, the disk is full.
+pub const DISK_FULL_GB: f64 = 1.0;
+
+/// The messages systems print when a disk is full. Searched for, case ignored,
+/// in the last part of a failed step's output.
+pub const OUT_OF_SPACE_MESSAGES: [&str; 4] = [
+    "No space left on device",
+    "Disk quota exceeded",
+    "There is not enough space on the disk",
+    "not enough space",
+];
+
+/// Does this text (the end of a log) show that a disk ran out of space?
+pub fn out_of_space_in(text: &str) -> bool {
+    let t = text.to_lowercase();
+    OUT_OF_SPACE_MESSAGES
+        .iter()
+        .any(|m| t.contains(&m.to_lowercase()))
+}
+
+/// A number of bytes in gigabytes, for a person: "410 GB", or with one decimal
+/// below 10 GB ("1.5 GB", "0.4 GB"). The scripts write it the same way.
+pub fn gb_text(bytes: u64) -> String {
+    let gb = bytes as f64 / 1_000_000_000.0;
+    if gb < 10.0 {
+        format!("{gb:.1} GB")
+    } else {
+        format!("{gb:.0} GB")
+    }
+}
+
+/// One plain line about the free space on the drive of the chosen folder.
+pub fn free_space_words(sys: &dyn System, folder: &str) -> String {
+    match free_disk_bytes(sys, Some(folder)) {
+        Some(b) => format!("The drive of {folder} has {} free.", gb_text(b)),
+        None => format!("How much space is free on the drive of {folder} could not be found out."),
     }
 }
 

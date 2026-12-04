@@ -42,7 +42,7 @@ footer { margin-top: 40px; font-size: 0.9em; color: #666; }
 <body>
 <main>
 <header class="summary notready"><h1>2 things to fix</h1>
-<p>This page shows whether this computer is set up to build <strong>VectorCraft</strong>, and what to do for anything that is not. 17 ready, 5 need attention, 2 missing.</p>
+<p>This page shows whether this computer is set up to build <strong>VectorCraft</strong>, and what to do for anything that is not. 17 ready, 3 need attention, 2 missing.</p>
 <p class="muted">"Missing" means it is needed before the app can be built. "Needs attention" is worth doing, but does not stop a build.</p>
 <p>This check used the app file from <code>/home/claude/setup-checker/apps/vectorcraft.toml</code>.</p>
 <p><strong>Your fixes will be sent as:</strong></p><ul>
@@ -81,11 +81,7 @@ footer { margin-top: 40px; font-size: 0.9em; color: #666; }
 </li>
 <li><strong>Making your own public copy of VectorCraft on GitHub and downloading its code</strong><p><strong>What it is:</strong> VectorCraft&#39;s code, downloaded to this computer (a &quot;clone&quot;) from your own copy on GitHub.</p><p><strong>Why it is needed:</strong> Without it, there is nothing for you or your assistant to change, build or try.</p><p><strong>How long:</strong> from under a minute to several minutes.</p><p><strong>What it asks you for:</strong> Nothing.</p><p class="label">The command it runs</p><pre class="cmd">mkdir -p &quot;/tmp/setupcheck-sample-src&quot;
 cd &quot;/tmp/setupcheck-sample-src&quot;
-gh repo fork storytold/vectorcraft --clone</pre>
-</li>
-<li><strong>Installing Rust support for web browsers (wasm32-unknown-unknown)</strong><p><strong>What it is:</strong> Support in Rust for building programs for another kind of system (a &quot;target&quot;), here wasm32-unknown-unknown.</p><p><strong>Why it is needed:</strong> Without it, only the optional version of VectorCraft for web browsers (wasm32-unknown-unknown) cannot be built; the normal app is not affected.</p><p><strong>How long:</strong> about 2 to 10 minutes.</p><p><strong>What it asks you for:</strong> Nothing.</p><p class="label">The command it runs</p><pre class="cmd">rustup target add wasm32-unknown-unknown</pre>
-</li>
-<li><strong>Installing Trunk (web build tool)</strong><p><strong>What it is:</strong> Trunk (web build tool) is a tool that VectorCraft uses.</p><p><strong>Why it is needed:</strong> Builds the optional web version of VectorCraft.</p><p><strong>How long:</strong> about 5 to 20 minutes.</p><p><strong>What it asks you for:</strong> Nothing.</p><p class="label">The command it runs</p><pre class="cmd">cargo install trunk --locked</pre>
+gh repo fork storytold/vectorcraft --clone -- --filter=blob:none --progress</pre>
 </li>
 <li><strong>Building VectorCraft</strong><p><strong>What it is:</strong> Building turns VectorCraft&#39;s code into a program on this computer.</p><p><strong>Why it is needed:</strong> Without a build that works, you cannot try VectorCraft or check that your changes work.</p><p><strong>How long:</strong> from about 5 minutes to more than an hour.</p><p><strong>What it asks you for:</strong> Whether to build now: yes or no. Building can take a long time.</p><p class="label">The command it runs</p><pre class="cmd">cd &quot;/tmp/setupcheck-sample-src/vectorcraft&quot;
 cargo build --release -p vectorcraft</pre>
@@ -100,13 +96,9 @@ cargo build --release -p vectorcraft</pre>
 </li>
 <li><strong>VectorCraft&#39;s source code</strong> — Make your own public copy of VectorCraft on GitHub (a &quot;fork&quot;) and download the code to this computer (a &quot;clone&quot;), into /tmp/setupcheck-sample-src/vectorcraft. The copy on GitHub is public, like the app itself. Sign in to GitHub first: you must be signed in before your copy can be made. <a href="#item-source-code">(all the details)</a><pre class="cmd">mkdir -p &quot;/tmp/setupcheck-sample-src&quot;
 cd &quot;/tmp/setupcheck-sample-src&quot;
-gh repo fork storytold/vectorcraft --clone</pre>
+gh repo fork storytold/vectorcraft --clone -- --filter=blob:none --progress</pre>
 </li>
 <li><strong>Build and try VectorCraft</strong> — The code must be downloaded before VectorCraft can be built. Nothing to type here. <a href="#item-build">(all the details)</a></li>
-<li><strong>Rust support for web browsers (wasm32-unknown-unknown)</strong> <span class="muted">(optional)</span> — Add this to Rust. <a href="#item-rust-target-wasm32-unknown-unknown">(all the details)</a><pre class="cmd">rustup target add wasm32-unknown-unknown</pre>
-</li>
-<li><strong>Trunk (web build tool)</strong> <span class="muted">(optional)</span> — Install Trunk (web build tool). <a href="#item-tool-trunk">(all the details)</a><pre class="cmd">cargo install trunk --locked</pre>
-</li>
 </ol>
 <p class="label">Check again</p><p>When you have done these, check again with this command:</p>
 <pre class="cmd">/home/claude/setup-checker/target/release/setupcheck /home/claude/setup-checker/apps/vectorcraft.toml --source-folder /tmp/setupcheck-sample-src</pre>
@@ -130,7 +122,7 @@ gh repo fork storytold/vectorcraft --clone</pre>
 <li><a href="https://github.com/storytold/craft-contrib/blob/main/standards/claims.md">https://github.com/storytold/craft-contrib/blob/main/standards/claims.md</a> — How to claim an issue before working on it, so two people do not build the same fix.</li>
 </ul>
 <h3>This computer</h3>
-<ul><li>System: Ubuntu 24.04.5 LTS</li><li>Chip: Intel or AMD, 64-bit (x86_64)</li><li>Checked at: 4 December 2026, 14:53 (UTC)</li></ul>
+<ul><li>System: Ubuntu 24.04.5 LTS</li><li>Chip: Intel or AMD, 64-bit (x86_64)</li><li>Checked at: 4 December 2026, 16:26 (UTC)</li></ul>
 <h3>Your computer</h3>
 <div class="card ready" id="item-operating-system"><h3><span>Operating system</span><span class="badge ready">Ready</span></h3>
 <p><strong>What it is:</strong> The operating system is the main program that runs this computer (Windows, macOS or Linux).</p>
@@ -145,7 +137,7 @@ gh repo fork storytold/vectorcraft --clone</pre>
 <div class="card ready" id="item-disk-space"><h3><span>Free disk space</span><span class="badge ready">Ready</span></h3>
 <p><strong>What it is:</strong> Free disk space is how much room is left on the drive where the app&#39;s code will be kept.</p>
 <p><strong>Why it is needed:</strong> Without enough free space, downloading or building the app stops part way with an error.</p>
-<p class="found"><strong>What was found:</strong> 55 GB free on the drive of /tmp/setupcheck-sample-src. The app file does not say how much is needed.</p>
+<p class="found"><strong>What was found:</strong> 54 GB free on the drive of /tmp/setupcheck-sample-src. The app file does not say how much is needed.</p>
 </div>
 <div class="card ready" id="item-memory"><h3><span>Memory</span><span class="badge ready">Ready</span></h3>
 <p><strong>What it is:</strong> Memory (RAM) is the computer&#39;s working space while programs run.</p>
@@ -235,42 +227,6 @@ gh repo fork storytold/vectorcraft --clone</pre>
 <p class="label">Check again</p>
 <pre class="cmd">/home/claude/setup-checker/target/release/setupcheck /home/claude/setup-checker/apps/vectorcraft.toml --source-folder /tmp/setupcheck-sample-src</pre>
 </div></div>
-<div class="card needs-attention" id="item-rust-target-wasm32-unknown-unknown"><h3><span>Rust support for web browsers (wasm32-unknown-unknown) <span class="muted">(optional)</span></span><span class="badge needs-attention">Needs attention</span></h3>
-<p><strong>What it is:</strong> Support in Rust for building programs for another kind of system (a &quot;target&quot;), here wasm32-unknown-unknown.</p>
-<p><strong>Why it is needed:</strong> Without it, only the optional version of VectorCraft for web browsers (wasm32-unknown-unknown) cannot be built; the normal app is not affected.</p>
-<p class="found"><strong>What was found:</strong> Not installed.</p>
-<div class="todo"><p class="label">What to do</p><p>Add this to Rust.</p>
-<ol>
-<li>Open a terminal window (how to do this is explained under &quot;How to paste a command&quot;).</li>
-<li>Copy the command under &quot;Command to copy&quot; and paste it into the terminal window.</li>
-<li>Press Enter to run it.</li>
-<li>Wait until it has finished: the line you can type on comes back at the bottom of the window.</li>
-</ol>
-<p class="label">Command to copy</p>
-<pre class="cmd">rustup target add wasm32-unknown-unknown</pre>
-<p class="label">What will happen</p><p>It downloads parts of Rust from the internet (often a few hundred megabytes). It usually takes 2 to 10 minutes. Lines showing the download progress appear; that is normal. It asks no questions.</p>
-<p class="label">How to tell it worked</p><p>It has worked when the line you can type on comes back and no line starts with &quot;error&quot;. Then check again: copy the command under &quot;Check again&quot; and run it in a terminal window. This item then shows &quot;Ready&quot;.</p>
-<p class="label">Check again</p>
-<pre class="cmd">/home/claude/setup-checker/target/release/setupcheck /home/claude/setup-checker/apps/vectorcraft.toml --source-folder /tmp/setupcheck-sample-src</pre>
-</div></div>
-<div class="card needs-attention" id="item-tool-trunk"><h3><span>Trunk (web build tool) <span class="muted">(optional)</span></span><span class="badge needs-attention">Needs attention</span></h3>
-<p><strong>What it is:</strong> Trunk (web build tool) is a tool that VectorCraft uses.</p>
-<p><strong>Why it is needed:</strong> Builds the optional web version of VectorCraft.</p>
-<p class="found"><strong>What was found:</strong> Not found on this computer.</p>
-<div class="todo"><p class="label">What to do</p><p>Install Trunk (web build tool).</p>
-<ol>
-<li>Open a terminal window (how to do this is explained under &quot;How to paste a command&quot;).</li>
-<li>Copy the command under &quot;Command to copy&quot; and paste it into the terminal window.</li>
-<li>Press Enter to run it.</li>
-<li>Wait until it has finished: the line you can type on comes back at the bottom of the window.</li>
-</ol>
-<p class="label">Command to copy</p>
-<pre class="cmd">cargo install trunk --locked</pre>
-<p class="label">What will happen</p><p>It downloads the tool&#39;s code and builds it on this computer. This can take 5 to 20 minutes. Many lines starting with &quot;Compiling&quot; scroll past, and the computer may be busy and its fan loud. That is normal. It asks no questions.</p>
-<p class="label">How to tell it worked</p><p>It has worked when one of the last lines starts with &quot;Installed package&quot; and no line starts with &quot;error&quot;. Then check again: copy the command under &quot;Check again&quot; and run it in a terminal window. This item then shows &quot;Ready&quot;.</p>
-<p class="label">Check again</p>
-<pre class="cmd">/home/claude/setup-checker/target/release/setupcheck /home/claude/setup-checker/apps/vectorcraft.toml --source-folder /tmp/setupcheck-sample-src</pre>
-</div></div>
 <div class="card ready" id="item-package-installer"><h3><span>Linux program installer</span><span class="badge ready">Ready</span></h3>
 <p><strong>What it is:</strong> Your Linux system&#39;s own program installer (apt, dnf or pacman) installs programs and the shared code they use.</p>
 <p><strong>Why it is needed:</strong> Without it, the checker cannot install missing tools for you; each would have to be installed by hand.</p>
@@ -317,7 +273,7 @@ gh repo fork storytold/vectorcraft --clone</pre>
 <p class="label">Command to copy</p>
 <pre class="cmd">mkdir -p &quot;/tmp/setupcheck-sample-src&quot;
 cd &quot;/tmp/setupcheck-sample-src&quot;
-gh repo fork storytold/vectorcraft --clone</pre>
+gh repo fork storytold/vectorcraft --clone -- --filter=blob:none --progress</pre>
 <p class="label">What will happen</p><p>The first line makes the folder (if it already exists, nothing happens). The second line moves the terminal window into it. The third line makes your own copy of the app on GitHub (a &quot;fork&quot;) if you do not have one yet, then downloads the code to this computer (a &quot;clone&quot;), into a new folder named after the app. It asks no questions. It takes from under a minute to several minutes, depending on the size of the app and your internet connection. Lines such as &quot;Cloning into&quot; and &quot;Receiving objects&quot; show the progress; that is normal.</p>
 <p class="label">How to tell it worked</p><p>It has worked when it says that it cloned your copy (for example &quot;Cloned fork&quot;) and no line starts with &quot;error&quot; or &quot;failed&quot;. Then check again: copy the command under &quot;Check again&quot; and run it in a terminal window. This item then shows &quot;Ready&quot;.</p>
 <p class="label">Check again</p>
@@ -326,7 +282,7 @@ gh repo fork storytold/vectorcraft --clone</pre>
 <div class="card ready" id="item-source-folder"><h3><span>Folder for the source code</span><span class="badge ready">Ready</span></h3>
 <p><strong>What it is:</strong> The folder on this computer where VectorCraft&#39;s code will be kept, in a folder of its own.</p>
 <p><strong>Why it is needed:</strong> Without it, the checker does not know where to put VectorCraft&#39;s code.</p>
-<p class="found"><strong>What was found:</strong> /tmp/setupcheck-sample-src (it does not exist yet; it will be made when the code is downloaded).</p>
+<p class="found"><strong>What was found:</strong> /tmp/setupcheck-sample-src (it does not exist yet; it will be made when the code is downloaded). Its drive has 54 GB free.</p>
 </div>
 <h3>Build and try VectorCraft</h3>
 <div class="card needs-attention" id="item-build"><h3><span>Build and try VectorCraft</span><span class="badge needs-attention">Needs attention</span></h3>

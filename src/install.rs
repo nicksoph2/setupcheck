@@ -222,7 +222,7 @@ fn plain_words(installer: Installer) -> (&'static str, &'static str) {
         ),
         Installer::Apt | Installer::Dnf | Installer::Pacman => (SYSTEM_INSTALL, SYSTEM_DONE),
         Installer::GhFork => (
-            "It makes your own copy of the app on GitHub (a \"fork\") if you do not have one yet. Then it downloads the code to this computer (a \"clone\"), into a new folder named after the app. It asks no questions. It takes from under a minute to several minutes, depending on the size of the app and your internet connection. Lines such as \"Cloning into\" and \"Receiving objects\" show the progress; that is normal.",
+            "It makes your own copy of the app on GitHub (a \"fork\") if you do not have one yet. Then it downloads the code to this computer (a \"clone\"), into a new folder named after the app. It downloads the current version of every file and the list of past changes, not every old version of every file, so the download is much smaller; nothing is lost, as older versions are fetched later if they are ever needed. It asks no questions. It takes from under a minute to many minutes, depending on the size of the app and your internet connection. Lines such as \"Receiving objects: 45%\" count up while the code comes down; that is normal.",
             "It has worked when it says that it cloned your copy (for example \"Cloned fork\") and no line starts with \"error\" or \"failed\".",
         ),
         Installer::HomebrewOfficial => (
@@ -424,7 +424,14 @@ pub fn build(
             if folder.chars().any(|c| c.is_control()) || !crate::platform::is_absolute(os, folder) {
                 return Err(NoCommand("The source folder is not a full, plain folder path.".into()));
             }
-            let mut c = make(Installer::GhFork, strs(&["repo", "fork", &format!("{o}/{r}"), "--clone"]));
+            // After `--` the words go to git clone: `--filter=blob:none` brings the
+            // current code and the list of past changes (older versions of files
+            // come later, only if ever needed); `--progress` shows the download
+            // moving even when the output goes to a log.
+            let mut c = make(
+                Installer::GhFork,
+                strs(&["repo", "fork", &format!("{o}/{r}"), "--clone", "--", "--filter=blob:none", "--progress"]),
+            );
             c.run_in = Some(folder.clone());
             Ok(c)
         }
@@ -474,6 +481,14 @@ pub fn for_script(cmd: &InstallCommand) -> InstallCommand {
     c.what_happens = "It asks for your password first. Type the password you use to log in to this computer and press Enter. Nothing shows on the screen while you type it; that is normal. Then it installs without asking again. It usually takes 1 to 10 minutes, and many lines scroll past.".into();
     c.how_to_tell = cmd.how_to_tell.clone();
     c
+}
+
+/// The fixed, read-only question to GitHub for the size of the app's repository,
+/// in kilobytes: `gh api repos/<owner>/<repo> --jq .size`, built from the checked
+/// repository link. `None` when the link is not a plain GitHub link.
+pub fn repo_size_args(repository: &str) -> Option<Vec<String>> {
+    let (o, r) = crate::validate::github_repo_parts(repository)?;
+    Some(strs(&["api", &format!("repos/{o}/{r}"), "--jq", ".size"]))
 }
 
 /// `sudo apt-get update`: refreshes apt's list of packages before the first install.
@@ -634,7 +649,10 @@ mod tests {
                     assert!(allowed.contains(&c.program.as_str()), "{}", c.text);
                     if c.program == "gh" {
                         assert_eq!(c.args[..2], ["repo", "fork"], "{}", c.text);
-                        assert_eq!(c.args.last().unwrap(), "--clone");
+                        assert_eq!(
+                            c.args[3..],
+                            ["--clone", "--", "--filter=blob:none", "--progress"]
+                        );
                     }
                     if c.program == "sudo" {
                         assert!(
@@ -774,7 +792,10 @@ mod tests {
             None,
         )
         .unwrap();
-        assert_eq!(c.text, "gh repo fork storytold/artcraft --clone");
+        assert_eq!(
+            c.text,
+            "gh repo fork storytold/artcraft --clone -- --filter=blob:none --progress"
+        );
         assert_eq!(c.run_in.as_deref(), Some("/home/sam/Projects"));
         let w = build(
             &Need::ForkAndClone {

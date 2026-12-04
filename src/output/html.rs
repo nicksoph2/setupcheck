@@ -343,7 +343,7 @@ pub fn render(report: &Report) -> String {
     // 3. What is missing from this computer, in order, each with its command.
     h.push_str("<h2 id=\"next\">3. What is missing from this computer</h2>\n");
     if report.next_steps.is_empty() {
-        h.push_str("<p>Nothing to do here. Everything this checker looks at is ready.</p>\n");
+        h.push_str("<p>Nothing to do here. Everything needed is ready.</p>\n");
     } else {
         if !guide_shown {
             h.push_str(&paste_guide());
@@ -428,7 +428,8 @@ pub fn render(report: &Report) -> String {
     for g in &report.groups {
         h.push_str(&format!("<h3>{}</h3>\n", escape(&g.title)));
         // Items that are not ready first, so the work to do is at the top.
-        let mut items: Vec<&Item> = g.items.iter().collect();
+        // Optional items are for an AI assistant or a maintainer (in the JSON only).
+        let mut items: Vec<&Item> = g.items.iter().filter(|i| !i.optional).collect();
         items.sort_by_key(|i| match i.status {
             Status::Missing => 0,
             Status::NeedsAttention => 1,

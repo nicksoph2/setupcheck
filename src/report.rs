@@ -205,6 +205,9 @@ pub struct Report {
     pub how_to_paste: Vec<String>,
     /// Everything there is to do, numbered in the order it must be done.
     pub next_steps: Vec<NextStep>,
+    /// Optional items that are not ready, each with its own command. Not needed to
+    /// build the app; not in the script; not counted in the headline.
+    pub optional_extras: Vec<NextStep>,
     /// The words that run this checker again for the same app: the full path of
     /// the checker, then the app file (or --url and its link).
     pub rerun_words: Vec<String>,
@@ -215,6 +218,16 @@ pub struct Report {
     /// app's folder and its start commands. `None` when the start steps are only
     /// shown (for example when one keeps running and needs a window of its own).
     pub app_start: Option<AppStart>,
+    /// The size of the app's repository on GitHub, in kilobytes, when it could be
+    /// had (signed in, code not downloaded yet). The download is at most this.
+    pub code_size_kb: Option<u64>,
+    /// The free space the app file says the app needs in all, in GB, when it says.
+    pub disk_gb: Option<f64>,
+    /// When a drive that matters is below the floor: the free space in words
+    /// ("2.1 GB free on the drive of /x"). `None` when there is room (or it is not known).
+    pub disk_low: Option<String>,
+    /// True when it is below the lower floor: then nothing is offered to start.
+    pub disk_too_low: bool,
     /// The "get ready" script for this computer, when the results were saved.
     pub script: Option<ScriptInfo>,
     pub groups: Vec<Group>,
@@ -305,22 +318,43 @@ pub fn order_key(id: &str) -> u32 {
     }
 }
 
-/// Items that are not ready and have something to do, in the order to do them.
-pub fn items_in_order(groups: &[Group]) -> Vec<&Item> {
+fn not_ready(groups: &[Group], optional: bool) -> Vec<&Item> {
     let mut v: Vec<&Item> = groups
         .iter()
         .flat_map(|g| g.items.iter())
         .filter(|i| {
-            i.status != Status::Ready && i.fix.as_ref().is_some_and(|f| f.covered_by.is_none())
+            i.optional == optional
+                && i.status != Status::Ready
+                && i.fix.as_ref().is_some_and(|f| f.covered_by.is_none())
         })
         .collect();
-    // Optional items come after everything that is needed.
-    v.sort_by_key(|i| (i.optional, order_key(&i.id)));
+    v.sort_by_key(|i| order_key(&i.id));
     v
 }
 
+/// Items that are needed and not ready, in the order to do them. Optional items
+/// are never among them: they are not steps of the script, not offered in the
+/// checker's window, and do not stop the computer from being ready.
+pub fn items_in_order(groups: &[Group]) -> Vec<&Item> {
+    not_ready(groups, false)
+}
+
+/// Optional items that are not ready ("Optional extras"), in order.
+pub fn optional_items(groups: &[Group]) -> Vec<&Item> {
+    not_ready(groups, true)
+}
+
 pub fn next_steps(groups: &[Group], os: crate::system::OsKind) -> Vec<NextStep> {
-    items_in_order(groups)
+    steps_from(items_in_order(groups), os)
+}
+
+/// The optional extras, numbered on their own.
+pub fn optional_extras(groups: &[Group], os: crate::system::OsKind) -> Vec<NextStep> {
+    steps_from(optional_items(groups), os)
+}
+
+fn steps_from(items: Vec<&Item>, os: crate::system::OsKind) -> Vec<NextStep> {
+    items
         .into_iter()
         .enumerate()
         .map(|(n, i)| {
@@ -379,7 +413,12 @@ pub fn count(groups: &[Group]) -> Counts {
         needs_attention: 0,
         missing: 0,
     };
-    for i in groups.iter().flat_map(|g| g.items.iter()) {
+    // Optional items are not counted: they are not shown to the person.
+    for i in groups
+        .iter()
+        .flat_map(|g| g.items.iter())
+        .filter(|i| !i.optional)
+    {
         match i.status {
             Status::Ready => c.ready += 1,
             Status::NeedsAttention => c.needs_attention += 1,

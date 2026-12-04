@@ -80,7 +80,7 @@ pub fn render(report: &Report) -> String {
                 "  This computer is ready for {}. No script is needed.\n",
                 report.app.name
             ));
-            out.push_str("\nNothing to do here. Everything this checker looks at is ready.\n");
+            out.push_str("\nNothing to do here. Everything needed is ready.\n");
             return out;
         }
         _ => {
@@ -179,7 +179,8 @@ pub fn render(report: &Report) -> String {
     out.push_str("\n4. THE FULL REPORT\n");
     for g in &report.groups {
         out.push_str(&format!("  {}\n", g.title));
-        for i in &g.items {
+        // Optional items are for an AI assistant or a maintainer (in the JSON only).
+        for i in g.items.iter().filter(|i| !i.optional) {
             out.push_str(&format!(
                 "    [{}] {}: {}\n",
                 i.status.words(),

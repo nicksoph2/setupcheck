@@ -205,6 +205,7 @@ pub fn run_checks(sys: &dyn System, app: &AppFile, opts: &Options) -> Report {
         source_folder: opts.source_folder.clone(),
     };
     let state = source_state(&ctx);
+    let room = disk_room(sys, app, opts.source_folder.as_deref());
     // For an AI assistant (--deep): check the code in its folder, if it is there.
     let mut outcome = opts.build_outcome.clone();
     let mut deep_ran = false;
@@ -316,9 +317,23 @@ pub fn run_checks(sys: &dyn System, app: &AppFile, opts: &Options) -> Report {
                 commands,
             })
         }),
+        code_size_kb: if ctx.facts.signed_in && !state.downloaded {
+            install::repo_size_args(&app.links.repository).and_then(|a| {
+                let a: Vec<&str> = a.iter().map(|s| s.as_str()).collect();
+                first_line(sys, "gh", &a).and_then(|l| l.trim().parse().ok())
+            })
+        } else {
+            None
+        },
+        disk_gb: Some(app.resources.disk_gb).filter(|g| *g > 0.0),
+        disk_low: Some(&room)
+            .filter(|r| !r.unknown && r.status != Status::Ready)
+            .map(|r| r.figures()),
+        disk_too_low: !room.unknown && room.status == Status::Missing,
         script: None,
         how_to_paste: how_to_paste(os),
         next_steps: next_steps(&groups, os),
+        optional_extras: optional_extras(&groups, os),
         groups,
     }
 }
@@ -469,51 +484,7 @@ fn computer_checks(c: &Ctx) -> Vec<Item> {
         platform::chip_name(&sys.arch()),
     ));
 
-    let need_disk = c.app.resources.disk_gb;
-    let disk_why =
-        "Without enough free space, downloading or building the app stops part way with an error.";
-    let where_ = match &c.source_folder {
-        Some(f) => format!(" on the drive of {f}"),
-        None => String::new(),
-    };
-    let disk = match platform::free_disk_bytes(sys, c.source_folder.as_deref()) {
-        None => with_fix(
-            item("disk-space", "Free disk space", disk_why, Status::NeedsAttention, "The checker could not find out how much space is free."),
-            manual(
-                "Check by hand that you have plenty of free space. Tens of gigabytes is safest for a large Rust app.",
-                &[
-                    "Look at the free space of your drive in your system's settings (macOS: Apple menu, About This Mac, Storage; Windows: Settings, System, Storage; Linux: the Disks or Files app).",
-                    "If less than about 20 gigabytes is free, make room before you build the app.",
-                ],
-            ),
-        ),
-        Some(b) if need_disk > 0.0 && gb(b) < need_disk => with_fix(
-            item(
-                "disk-space",
-                "Free disk space",
-                disk_why,
-                Status::Missing,
-                format!("{:.0} GB free{where_}; {} needs about {need_disk:.0} GB.", gb(b), c.app.app.name),
-            ),
-            manual(
-                "There is not enough free space for the app's code and its build.",
-                &[
-                    "Empty the bin (the Trash on a Mac, the Recycle Bin on Windows).",
-                    "Remove large files you no longer need, such as old downloads or videos.",
-                    "Check again to see the new free space.",
-                ],
-            ),
-        ),
-        Some(b) => {
-            let note = if need_disk > 0.0 {
-                format!("{:.0} GB free{where_}; {} needs about {need_disk:.0} GB.", gb(b), c.app.app.name)
-            } else {
-                format!("{:.0} GB free{where_}. The app file does not say how much is needed.", gb(b))
-            };
-            item("disk-space", "Free disk space", disk_why, Status::Ready, note)
-        }
-    };
-    out.push(disk);
+    out.push(disk_item(c));
 
     let need_mem = c.app.resources.memory_gb;
     let mem_why = "With too little memory, building the app is very slow or stops part way.";
@@ -873,10 +844,21 @@ fn download_lines(c: &Ctx, folder: &str) -> String {
     } else {
         format!("mkdir -p {}", platform::quoted(c.os, folder))
     };
-    format!(
-        "{make}\n{}\ngh repo fork {owner}/{repo} --clone",
-        platform::cd_line(c.os, folder)
+    // The fork-and-download line comes from the one builder.
+    let fork = install::build(
+        &Need::ForkAndClone {
+            owner: owner.clone(),
+            repo: repo.clone(),
+            folder: folder.to_string(),
+        },
+        c.os,
+        c.family,
     )
+    .map(|cmd| cmd.text)
+    .unwrap_or_else(|_| {
+        format!("gh repo fork {owner}/{repo} --clone -- --filter=blob:none --progress")
+    });
+    format!("{make}\n{}\n{fork}", platform::cd_line(c.os, folder))
 }
 
 fn source_checks(c: &Ctx, state: &SourceState) -> Vec<Item> {
@@ -914,14 +896,17 @@ fn source_checks(c: &Ctx, state: &SourceState) -> Vec<Item> {
     let writable = base
         .as_deref()
         .is_some_and(|b| platform::folder_writable(c.sys, b));
+    let space = platform::free_disk_bytes(c.sys, Some(&folder))
+        .map(|b| format!(" Its drive has {} free.", platform::gb_text(b)))
+        .unwrap_or_default();
     out.push(match (exists, writable) {
-        (true, true) => item("source-folder", folder_name, &folder_why, Status::Ready, format!("{folder} (it exists, and files can be saved in it).")),
+        (true, true) => item("source-folder", folder_name, &folder_why, Status::Ready, format!("{folder} (it exists, and files can be saved in it).{space}")),
         (false, true) => item(
             "source-folder",
             folder_name,
             &folder_why,
             Status::Ready,
-            format!("{folder} (it does not exist yet; it will be made when the code is downloaded)."),
+            format!("{folder} (it does not exist yet; it will be made when the code is downloaded).{space}"),
         ),
         _ => with_fix(
             item("source-folder", folder_name, &folder_why, Status::Missing, format!("Files cannot be saved in {folder}.")),
@@ -1429,7 +1414,11 @@ fn build_checks(c: &Ctx) -> Vec<Item> {
                     &id,
                     &label,
                     &why,
-                    Status::Missing,
+                    if optional {
+                        Status::NeedsAttention
+                    } else {
+                        Status::Missing
+                    },
                     "This cannot be checked until Rust's installer (rustup) is installed.",
                 ),
                 rustup_first(Some(if kind == "component" {
@@ -1654,6 +1643,175 @@ fn installer_check(c: &Ctx) -> Item {
                 &["Install anything missing by hand.", "Then check again."],
             ),
         ),
+    }
+}
+
+/// The free space on the drives that matter, measured once: the drive of the
+/// folder for the code, and the drive of the home folder (where Rust and its
+/// downloaded packages go) when it is a different drive.
+pub struct DiskRoom {
+    /// (where, in words; free bytes; below this GB "needs attention"; below this GB "missing")
+    pub drives: Vec<(String, u64, f64, f64)>,
+    pub status: Status,
+    /// Nothing could be measured.
+    pub unknown: bool,
+}
+
+pub fn disk_room(sys: &dyn System, app: &AppFile, folder: Option<&str>) -> DiskRoom {
+    let need = app.resources.disk_gb;
+    let (attention, missing) = if need > 0.0 {
+        // The app file's figure wins for the drive of the code.
+        (need, need)
+    } else {
+        (platform::DISK_ATTENTION_GB, platform::DISK_MISSING_GB)
+    };
+    let drives: Vec<(String, u64, f64, f64)> = measured_drives(sys, folder)
+        .into_iter()
+        .map(|(words, b, is_source)| {
+            if is_source {
+                (words, b, attention, missing)
+            } else {
+                (
+                    words,
+                    b,
+                    platform::DISK_ATTENTION_GB,
+                    platform::DISK_MISSING_GB,
+                )
+            }
+        })
+        .collect();
+    let status = drives
+        .iter()
+        .map(|(_, b, a, m)| {
+            if gb(*b) < *m {
+                Status::Missing
+            } else if gb(*b) < *a {
+                Status::NeedsAttention
+            } else {
+                Status::Ready
+            }
+        })
+        .max_by_key(|s| match s {
+            Status::Ready => 0,
+            Status::NeedsAttention => 1,
+            Status::Missing => 2,
+        })
+        .unwrap_or(Status::NeedsAttention);
+    DiskRoom {
+        unknown: drives.is_empty(),
+        drives,
+        status,
+    }
+}
+
+/// The drives that matter, with their free space now: (where, in words; free
+/// bytes; is it the drive of the code's folder). The home folder's drive is
+/// included when it is a different drive.
+pub fn measured_drives(sys: &dyn System, folder: Option<&str>) -> Vec<(String, u64, bool)> {
+    let mut drives = Vec::new();
+    let source = folder.and_then(|f| platform::drive_space(sys, Some(f)));
+    let home = platform::drive_space(sys, None);
+    if let (Some(f), Some((_, b))) = (folder, &source) {
+        drives.push((format!("the drive of {f}"), *b, true));
+    }
+    if let Some((name, b)) = &home {
+        if !source.as_ref().is_some_and(|(n, _)| n == name) {
+            let words = match platform::home_dir(sys) {
+                Some(h) => format!("the drive of your home folder ({h})"),
+                None => "the drive of your home folder".into(),
+            };
+            // With no folder chosen yet, the home drive is where the code would go.
+            drives.push((words, *b, folder.is_none()));
+        }
+    }
+    drives
+}
+
+/// The free space now in words, and whether a drive is full (under 1 GB).
+pub fn room_now(sys: &dyn System, folder: Option<&str>) -> (String, bool) {
+    let d = measured_drives(sys, folder);
+    let words = d
+        .iter()
+        .map(|(w, b, _)| format!("{} free on {w}", platform::gb_text(*b)))
+        .collect::<Vec<_>>()
+        .join("; ");
+    let full = d.iter().any(|(_, b, _)| gb(*b) < platform::DISK_FULL_GB);
+    (words, full)
+}
+
+impl DiskRoom {
+    /// "6.2 GB free on the drive of /x; 40 GB free on the drive of your home folder (/home/sam)"
+    pub fn figures(&self) -> String {
+        self.drives
+            .iter()
+            .map(|(w, b, _, _)| format!("{} free on {w}", platform::gb_text(*b)))
+            .collect::<Vec<_>>()
+            .join("; ")
+    }
+}
+
+/// Why room matters, in plain words, for "may not be enough" and "not enough".
+pub const ROOM_WHY: &str = "The app's code, Rust and the build together commonly need several GB, and a build that runs out of room stops part-way.";
+
+/// What to do about too little room, for a beginner.
+pub fn room_steps() -> Vec<String> {
+    vec![
+        "Free up space: empty the bin (the Trash on a Mac, the Recycle Bin on Windows) and remove large files you no longer need, such as old downloads or videos.".into(),
+        "Or choose a folder on a drive with more room: start setupcheck again and choose that folder when it asks.".into(),
+        "On a virtual machine: give it a bigger disk in the virtual machine program's settings (that program's help says how to make the system use the new space).".into(),
+    ]
+}
+
+fn disk_item(c: &Ctx) -> Item {
+    let room = disk_room(c.sys, c.app, c.source_folder.as_deref());
+    let need = c.app.resources.disk_gb;
+    let app = &c.app.app.name;
+    let why =
+        "Without enough free space, downloading or building the app stops part way with an error.";
+    if room.unknown {
+        return with_fix(
+            item("disk-space", "Free disk space", why, Status::NeedsAttention, "The checker could not find out how much space is free."),
+            manual(
+                "Check by hand that you have plenty of free space. Tens of gigabytes is safest for a large Rust app.",
+                &[
+                    "Look at the free space of your drive in your system's settings (macOS: Apple menu, About This Mac, Storage; Windows: Settings, System, Storage; Linux: the Disks or Files app).",
+                    "If less than about 20 gigabytes is free, make room before you build the app.",
+                ],
+            ),
+        );
+    }
+    let needs = if need > 0.0 {
+        format!(" {app} needs about {need:.0} GB.")
+    } else {
+        String::new()
+    };
+    let found = format!("{}.{needs}", room.figures());
+    match room.status {
+        Status::Ready => item(
+            "disk-space",
+            "Free disk space",
+            why,
+            Status::Ready,
+            if need > 0.0 {
+                found
+            } else {
+                format!("{found} The app file does not say how much is needed.")
+            },
+        ),
+        status => {
+            let lead = if status == Status::Missing {
+                "This is not enough to go on."
+            } else {
+                "This may not be enough."
+            };
+            let mut steps = room_steps();
+            steps.push("Check again to see the new free space.".into());
+            let steps: Vec<&str> = steps.iter().map(|s| s.as_str()).collect();
+            with_fix(
+                item("disk-space", "Free disk space", why, status, found),
+                manual(&format!("{lead} {ROOM_WHY}"), &steps),
+            )
+        }
     }
 }
 
@@ -2141,6 +2299,65 @@ mod tests {
     }
 
     #[test]
+    fn only_optional_items_missing_is_ready_and_never_shown_to_the_person() {
+        let text = crate::appfile::SAMPLE.replace(
+                "targets = [\"wasm32-unknown-unknown\"]",
+            "targets = [\"wasm32-unknown-unknown\"]\noptional_targets = [\"aarch64-linux-android\"]",
+        );
+        let a = parse(&text).unwrap();
+        for os in [OsKind::Linux, OsKind::Macos, OsKind::Windows] {
+            let mut s = healthy_for_sample(os);
+            add_checkout(&mut s, MY_CHECKOUT);
+            s.commands.remove("trunk --version"); // optional tool missing
+            let opts = Options {
+                build_outcome: built_ok(),
+                ..with_folder(os)
+            };
+            let r = run_checks(&s, &a, &opts);
+            assert_eq!(r.headline, "Ready to build Demo", "{os:?}");
+            assert!(r.ready);
+            assert!(r.next_steps.is_empty(), "{os:?}: {:?}", r.next_steps);
+            let extras: Vec<&str> = r
+                .optional_extras
+                .iter()
+                .map(|n| n.item_id.as_str())
+                .collect();
+            assert_eq!(
+                extras,
+                ["rust-target-aarch64-linux-android", "tool-trunk"],
+                "{os:?}"
+            );
+            for id in extras {
+                assert_eq!(find(&r, id).status, Status::NeedsAttention);
+            }
+            // No step: so no script is written and nothing is offered.
+            assert!(crate::script::plan(&r).steps.is_empty());
+            // Nothing a person sees names them: they are in the JSON only.
+            let t = crate::output::terminal::render(&r);
+            let h = crate::output::html::render(&r);
+            for text in [&t, &h] {
+                assert!(!text.contains("Trunk"), "{os:?}");
+                assert!(!text.contains("aarch64-linux-android"), "{os:?}");
+                assert!(!text.to_lowercase().contains("optional extras"), "{os:?}");
+            }
+            let j = crate::output::json::render(&r);
+            assert!(j.contains("\"optional_extras\""));
+            assert!(j.contains("tool-trunk"));
+        }
+        // With needed items too, the optional ones are still no steps.
+        let mut s = healthy_for_sample(OsKind::Linux);
+        s.commands.remove("trunk --version");
+        s.commands.remove("git --version");
+        let r = run_checks(&s, &a, &with_folder(OsKind::Linux));
+        assert!(r.next_steps.iter().all(|n| n.item_id != "tool-trunk"));
+        assert!(crate::script::plan(&r)
+            .steps
+            .iter()
+            .all(|st| st.info.item_id != "tool-trunk"));
+        assert!(!r.ready);
+    }
+
+    #[test]
     fn groups_come_in_the_brief_order() {
         let r = run_checks(
             &healthy_for_sample(OsKind::Linux),
@@ -2487,12 +2704,17 @@ mod tests {
             let fix = i.fix.as_ref().unwrap();
             let steps = fix.do_it_yourself.as_ref().unwrap();
             assert!(
-                steps.ends_with("gh repo fork example/demo --clone"),
+                steps.ends_with(
+                    "gh repo fork example/demo --clone -- --filter=blob:none --progress"
+                ),
                 "{steps}"
             );
             assert!(steps.contains(&format!("cd \"{}\"", projects(os))));
             let cmd = fix.install.as_ref().unwrap();
-            assert_eq!(cmd.text, "gh repo fork example/demo --clone");
+            assert_eq!(
+                cmd.text,
+                "gh repo fork example/demo --clone -- --filter=blob:none --progress"
+            );
             assert_eq!(cmd.run_in.as_deref(), Some(projects(os).as_str()));
             assert!(fix.advice.contains("public copy"));
             assert!(r.ready);
@@ -2576,6 +2798,155 @@ mod tests {
         assert_eq!(r.identity.github_account.as_deref(), Some("sam"));
         assert_eq!(find(&r, "git-name").status, Status::Missing);
         assert_eq!(r.identity.lines()[0].1, "not set");
+    }
+
+    fn df(kb: u64, mount: &str) -> crate::system::CmdOutput {
+        ok(&format!("Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/sda1 900000000 1000 {kb} 20% {mount}\n"))
+    }
+
+    fn ps_free(letter: char) -> String {
+        format!("powershell -NoProfile -NonInteractive -Command (Get-PSDrive -Name {letter}).Free")
+    }
+
+    /// Set the free space (in GB) of the home drive, on each system.
+    fn home_free(s: &mut FakeSystem, os: OsKind, gb: f64) {
+        let kb = (gb * 1e9 / 1024.0) as u64;
+        match os {
+            OsKind::Linux => {
+                s.cmd("df -Pk /home/sam", df(kb, "/"));
+            }
+            OsKind::Macos => {
+                s.cmd("df -Pk /Users/sam", df(kb, "/System/Volumes/Data"));
+            }
+            _ => {
+                s.cmd(&ps_free('C'), ok(&format!("{}\r\n", (gb * 1e9) as u64)));
+            }
+        }
+    }
+
+    fn no_disk_figure() -> AppFile {
+        parse(&crate::appfile::SAMPLE.replace("disk_gb = 10\n", "")).unwrap()
+    }
+
+    #[test]
+    fn free_space_floors_when_the_app_file_gives_no_figure() {
+        let a = no_disk_figure();
+        for os in [OsKind::Linux, OsKind::Macos, OsKind::Windows] {
+            for (gb, want) in [
+                (50.0, Status::Ready),
+                (9.5, Status::NeedsAttention),
+                (3.5, Status::NeedsAttention),
+                (2.5, Status::Missing),
+            ] {
+                let mut s = healthy_for_sample(os);
+                home_free(&mut s, os, gb);
+                let r = run_checks(&s, &a, &with_folder(os));
+                let i = find(&r, "disk-space");
+                assert_eq!(i.status, want, "{os:?} {gb}");
+                assert_eq!(r.disk_too_low, want == Status::Missing);
+                assert_eq!(r.disk_low.is_some(), want != Status::Ready);
+                if want != Status::Ready {
+                    let advice = &i.fix.as_ref().unwrap().advice;
+                    assert!(advice.ends_with(ROOM_WHY), "{advice}");
+                    let steps = &i.fix.as_ref().unwrap().steps;
+                    assert!(steps
+                        .iter()
+                        .any(|x| x.starts_with("On a virtual machine: give it a bigger disk")));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_app_files_figure_wins_for_the_drive_of_the_code() {
+        // SAMPLE asks for 10 GB: 9.5 GB free is not enough, 12 GB is.
+        for os in [OsKind::Linux, OsKind::Macos, OsKind::Windows] {
+            let mut s = healthy_for_sample(os);
+            home_free(&mut s, os, 9.5);
+            let r = run_checks(&s, &app(), &with_folder(os));
+            assert_eq!(find(&r, "disk-space").status, Status::Missing, "{os:?}");
+            let mut s = healthy_for_sample(os);
+            home_free(&mut s, os, 12.0);
+            let r = run_checks(&s, &app(), &with_folder(os));
+            assert_eq!(find(&r, "disk-space").status, Status::Ready, "{os:?}");
+        }
+    }
+
+    #[test]
+    fn the_home_drive_is_checked_too_when_it_is_another_drive() {
+        let a = no_disk_figure();
+        for os in [OsKind::Linux, OsKind::Macos, OsKind::Windows] {
+            let mut s = healthy_for_sample(os);
+            home_free(&mut s, os, 2.0); // home drive nearly full
+            let folder = match os {
+                OsKind::Linux => {
+                    s.dir("/data", true);
+                    s.cmd("df -Pk /data", df(100_000_000, "/data"));
+                    "/data/code"
+                }
+                OsKind::Macos => {
+                    s.dir("/Volumes/Big", true);
+                    s.cmd("df -Pk /Volumes/Big", df(100_000_000, "/Volumes/Big"));
+                    "/Volumes/Big/code"
+                }
+                _ => {
+                    s.dir("D:\\", true);
+                    s.cmd(&ps_free('D'), ok("100000000000\r\n"));
+                    "D:\\code"
+                }
+            };
+            let r = run_checks(
+                &s,
+                &a,
+                &Options {
+                    source_folder: Some(folder.into()),
+                    ..Options::default()
+                },
+            );
+            let i = find(&r, "disk-space");
+            assert_eq!(i.status, Status::Missing, "{os:?}: {}", i.found);
+            assert!(
+                i.found
+                    .contains(&format!("102 GB free on the drive of {folder}"))
+                    || i.found
+                        .contains(&format!("100 GB free on the drive of {folder}")),
+                "{}",
+                i.found
+            );
+            assert!(
+                i.found
+                    .contains("2.0 GB free on the drive of your home folder"),
+                "{}",
+                i.found
+            );
+            // On the same drive, it is named once.
+            let mut s = healthy_for_sample(os);
+            home_free(&mut s, os, 50.0);
+            let r = run_checks(&s, &a, &with_folder(os));
+            assert!(
+                !find(&r, "disk-space").found.contains("home folder"),
+                "{os:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn out_of_space_messages_are_found_in_a_log() {
+        use crate::platform::out_of_space_in;
+        assert!(out_of_space_in("error: failed to write /home/sam/.cargo/registry: No space left on device (os error 28)"));
+        assert!(out_of_space_in(
+            "cp: error writing 'x': Disk quota exceeded"
+        ));
+        assert!(out_of_space_in("There is not enough space on the disk."));
+        assert!(out_of_space_in(
+            "E: You don't have enough free space in /var/cache/apt/archives/.\nnot enough space"
+        ));
+        assert!(!out_of_space_in(
+            "error[E0433]: failed to resolve: use of undeclared crate"
+        ));
+        assert!(!out_of_space_in(
+            "Compiling serde v1.0.200\nFinished release"
+        ));
     }
 
     #[test]
@@ -2705,14 +3076,19 @@ mod tests {
                     assert!(f.command.is_some(), "{os:?} {}", i.id);
                 }
             }
-            let listed = r
-                .items()
-                .filter(|i| {
-                    i.status != Status::Ready
-                        && i.fix.as_ref().is_some_and(|f| f.covered_by.is_none())
-                })
-                .count();
-            assert_eq!(r.next_steps.len(), listed);
+            let listed = |optional: bool| {
+                r.items()
+                    .filter(|i| {
+                        i.optional == optional
+                            && i.status != Status::Ready
+                            && i.fix.as_ref().is_some_and(|f| f.covered_by.is_none())
+                    })
+                    .count()
+            };
+            // Needed items are the steps; optional ones are the extras, apart.
+            assert_eq!(r.next_steps.len(), listed(false));
+            assert_eq!(r.optional_extras.len(), listed(true));
+            assert!(r.next_steps.iter().all(|n| !n.optional));
         }
     }
 
@@ -2751,8 +3127,10 @@ mod tests {
         assert!(pos("package-installer") < pos("git"));
         assert!(pos("gh") < pos("gh-signed-in"));
         assert!(pos("gh-signed-in") < pos("source-code"));
-        assert!(pos("rustup") < pos("tool-trunk"));
         assert!(pos("source-code") < pos("build"));
+        // Trunk is optional in this app file: an extra, never a step.
+        assert!(!ids.contains(&"tool-trunk"));
+        assert!(r.optional_extras.iter().any(|n| n.item_id == "tool-trunk"));
         assert_eq!(r.next_steps[0].number, 1);
     }
 

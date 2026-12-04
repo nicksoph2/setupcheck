@@ -1,7 +1,7 @@
 {
   "results_format": 1,
   "checker_version": "0.0.1-alpha",
-  "checked_at": "2026-12-04T14:53:49Z",
+  "checked_at": "2026-12-04T16:26:17Z",
   "ready": false,
   "headline": "3 things to fix",
   "counts": {
@@ -89,7 +89,7 @@
       "item_id": "source-code",
       "name": "ArtCraft's source code",
       "what_to_do": "Make your own public copy of ArtCraft on GitHub (a \"fork\") and download the code to this computer (a \"clone\"), into /tmp/setupcheck-sample-src/artcraft. The copy on GitHub is public, like the app itself. Sign in to GitHub first: you must be signed in before your copy can be made.",
-      "command": "mkdir -p \"/tmp/setupcheck-sample-src\"\ncd \"/tmp/setupcheck-sample-src\"\ngh repo fork storytold/artcraft --clone",
+      "command": "mkdir -p \"/tmp/setupcheck-sample-src\"\ncd \"/tmp/setupcheck-sample-src\"\ngh repo fork storytold/artcraft --clone -- --filter=blob:none --progress",
       "optional": false
     },
     {
@@ -101,6 +101,7 @@
       "optional": false
     }
   ],
+  "optional_extras": [],
   "rerun_words": [
     "/home/claude/setup-checker/target/release/setupcheck",
     "/home/claude/setup-checker/apps/artcraft.toml"
@@ -138,6 +139,10 @@
       }
     ]
   },
+  "code_size_kb": null,
+  "disk_gb": null,
+  "disk_low": null,
+  "disk_too_low": false,
   "script": {
     "status": "script",
     "file_name": "Get ready for ArtCraft.sh",
@@ -197,7 +202,7 @@
         "why": "Without it, there is nothing for you or your assistant to change, build or try.",
         "how_long": "from under a minute to several minutes",
         "asks": "Nothing.",
-        "command": "mkdir -p \"/tmp/setupcheck-sample-src\"\ncd \"/tmp/setupcheck-sample-src\"\ngh repo fork storytold/artcraft --clone"
+        "command": "mkdir -p \"/tmp/setupcheck-sample-src\"\ncd \"/tmp/setupcheck-sample-src\"\ngh repo fork storytold/artcraft --clone -- --filter=blob:none --progress"
       },
       {
         "number": 6,
@@ -244,7 +249,7 @@
           "what": "Free disk space is how much room is left on the drive where the app's code will be kept.",
           "why": "Without enough free space, downloading or building the app stops part way with an error.",
           "status": "ready",
-          "found": "55 GB free on the drive of /tmp/setupcheck-sample-src. The app file does not say how much is needed.",
+          "found": "54 GB free on the drive of /tmp/setupcheck-sample-src. The app file does not say how much is needed.",
           "optional": false,
           "fix": null
         },
@@ -581,7 +586,7 @@
           "what": "The folder on this computer where ArtCraft's code will be kept, in a folder of its own.",
           "why": "Without it, the checker does not know where to put ArtCraft's code.",
           "status": "ready",
-          "found": "/tmp/setupcheck-sample-src (it does not exist yet; it will be made when the code is downloaded).",
+          "found": "/tmp/setupcheck-sample-src (it does not exist yet; it will be made when the code is downloaded). Its drive has 54 GB free.",
           "optional": false,
           "fix": null
         },
@@ -604,7 +609,7 @@
             ],
             "what_happens": "The first line makes the folder (if it already exists, nothing happens). The second line moves the terminal window into it. The third line makes your own copy of the app on GitHub (a \"fork\") if you do not have one yet, then downloads the code to this computer (a \"clone\"), into a new folder named after the app. It asks no questions. It takes from under a minute to several minutes, depending on the size of the app and your internet connection. Lines such as \"Cloning into\" and \"Receiving objects\" show the progress; that is normal.",
             "how_to_tell": "It has worked when it says that it cloned your copy (for example \"Cloned fork\") and no line starts with \"error\" or \"failed\". Then check again: copy the command under \"Check again\" and run it in a terminal window. This item then shows \"Ready\".",
-            "command": "mkdir -p \"/tmp/setupcheck-sample-src\"\ncd \"/tmp/setupcheck-sample-src\"\ngh repo fork storytold/artcraft --clone",
+            "command": "mkdir -p \"/tmp/setupcheck-sample-src\"\ncd \"/tmp/setupcheck-sample-src\"\ngh repo fork storytold/artcraft --clone -- --filter=blob:none --progress",
             "more_commands": [
               {
                 "label": "Check again",
@@ -613,7 +618,7 @@
             ],
             "covered_by": null,
             "install": null,
-            "do_it_yourself": "mkdir -p \"/tmp/setupcheck-sample-src\"\ncd \"/tmp/setupcheck-sample-src\"\ngh repo fork storytold/artcraft --clone",
+            "do_it_yourself": "mkdir -p \"/tmp/setupcheck-sample-src\"\ncd \"/tmp/setupcheck-sample-src\"\ngh repo fork storytold/artcraft --clone -- --filter=blob:none --progress",
             "link": null
           }
         }
