@@ -1,3 +1,4 @@
 /target
+/dist
 setupcheck-results/
 .DS_Store

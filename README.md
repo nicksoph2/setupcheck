@@ -103,4 +103,6 @@ If something goes wrong, please say what happened on this project's
 For people who look after an app, and for AI assistants: see
 [docs/REFERENCE.md](docs/REFERENCE.md).
 
+For AI agents changing setupcheck itself: see [AGENTS.md](AGENTS.md).
+
 Licence: MIT or Apache-2.0, whichever you prefer.
