@@ -1,7 +1,7 @@
 {
   "results_format": 1,
   "checker_version": "0.0.1-alpha",
-  "checked_at": "2026-12-04T14:19:17Z",
+  "checked_at": "2026-12-04T14:53:49Z",
   "ready": false,
   "headline": "2 things to fix",
   "counts": {
@@ -137,6 +137,22 @@
     "how_to_tell": "It has worked when the last line starts with \"Finished\" and no line starts with \"error\".",
     "env": []
   },
+  "app_start": {
+    "folder": "/tmp/setupcheck-sample-src/vectorcraft",
+    "commands": [
+      {
+        "program": "cargo",
+        "args": [
+          "run",
+          "--release",
+          "-p",
+          "vectorcraft"
+        ],
+        "env": [],
+        "text": "cargo run --release -p vectorcraft"
+      }
+    ]
+  },
   "script": {
     "status": "script",
     "file_name": "Get ready for VectorCraft.sh",
@@ -160,16 +176,26 @@
       },
       {
         "number": 2,
+        "item_id": "apt-update",
+        "title": "refreshing the list of programs this computer can install",
+        "what": "Your system keeps a list of the programs it can install. This fetches the newest one.",
+        "why": "With an old list, installing can fail because a package cannot be found.",
+        "how_long": "about a minute",
+        "asks": "Your computer's own password (nothing shows on the screen while you type it; that is normal).",
+        "command": "sudo apt-get update"
+      },
+      {
+        "number": 3,
         "item_id": "system-packages",
         "title": "installing System libraries",
         "what": "System libraries are pieces of shared code that come with the system. VectorCraft is built on top of them.",
         "why": "Without them, building VectorCraft stops with an error naming a missing library. The Linux libraries and tools it needs are: libxkbcommon-dev, libwayland-dev, libx11-dev, libxcb1-dev, libxcursor-dev, libxrandr-dev, libxi-dev, libfontconfig1-dev, libfreetype-dev, mesa-vulkan-drivers, libgl1-mesa-dev.",
         "how_long": "about 1 to 10 minutes",
-        "asks": "Your computer's own password (nothing shows on the screen while you type it; that is normal), and \"Do you want to continue?\": type Y and press Enter.",
-        "command": "sudo apt-get install libxkbcommon-dev libwayland-dev libxcursor-dev libxrandr-dev libxi-dev libfontconfig1-dev mesa-vulkan-drivers libgl1-mesa-dev"
+        "asks": "Your computer's own password (nothing shows on the screen while you type it; that is normal).",
+        "command": "sudo apt-get install -y libxkbcommon-dev libwayland-dev libxcursor-dev libxrandr-dev libxi-dev libfontconfig1-dev mesa-vulkan-drivers libgl1-mesa-dev"
       },
       {
-        "number": 3,
+        "number": 4,
         "item_id": "source-code",
         "title": "making your own public copy of VectorCraft on GitHub and downloading its code",
         "what": "VectorCraft's code, downloaded to this computer (a \"clone\") from your own copy on GitHub.",
@@ -179,7 +205,7 @@
         "command": "mkdir -p \"/tmp/setupcheck-sample-src\"\ncd \"/tmp/setupcheck-sample-src\"\ngh repo fork storytold/vectorcraft --clone"
       },
       {
-        "number": 4,
+        "number": 5,
         "item_id": "rust-target-wasm32-unknown-unknown",
         "title": "installing Rust support for web browsers (wasm32-unknown-unknown)",
         "what": "Support in Rust for building programs for another kind of system (a \"target\"), here wasm32-unknown-unknown.",
@@ -189,7 +215,7 @@
         "command": "rustup target add wasm32-unknown-unknown"
       },
       {
-        "number": 5,
+        "number": 6,
         "item_id": "tool-trunk",
         "title": "installing Trunk (web build tool)",
         "what": "Trunk (web build tool) is a tool that VectorCraft uses.",
@@ -199,7 +225,7 @@
         "command": "cargo install trunk --locked"
       },
       {
-        "number": 6,
+        "number": 7,
         "item_id": "build",
         "title": "building VectorCraft",
         "what": "Building turns VectorCraft's code into a program on this computer.",

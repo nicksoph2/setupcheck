@@ -5,8 +5,8 @@ For people who look after an app, and for AI assistants. If you only want to get
 ## About setupcheck
 
 `setupcheck` tells you, in plain words, whether your computer is ready to build an
-open-source Rust app — and, if you ask it to, installs what is missing, one item at
-a time, after asking you first.
+open-source Rust app, and gets it ready: when something is missing, it lists the
+steps and, once you press Enter, does them in the same window.
 
 It is meant for complete beginners: people who do not program, may never have typed
 a command into a terminal window, and use an AI assistant to contribute fixes to apps
@@ -45,7 +45,7 @@ Extra choices:
 | Choice | What it does |
 |---|---|
 | `--fix` | Goes straight to offering each item, one at a time. See "Installing what is missing". |
-| `--check-only` | Accepted, but changes nothing: setupcheck only checks unless `--fix` is given. (The "get ready" script passes it when it checks again at the end.) |
+| `--check-only` | Only checks, and saves the results, the page and the "get ready" script. It never offers to do anything, even with `--fix`. The "get ready" script passes it when it checks again at the end, so that check never offers to run the script again. |
 | `--source-folder <folder>` | The folder the app's source code goes in, given without being asked (for an AI assistant). `~` means your home folder. Not saved for next time. |
 | `--deep` | For an AI assistant only (never mentioned in text for a person): also checks the app's code with its check command (`cargo check ...`), in the app's folder inside the source folder, once the code has been downloaded there. Nothing is downloaded again. It reports the time taken and the result. |
 | `--no-open` | Does not open the results page in the web browser. |
@@ -56,7 +56,8 @@ Extra choices:
 
 * **A "get ready" script**, `Get ready for <App>.sh` (Linux), `.command` (macOS) or
   `.cmd` (Windows), in the results folder, when there is something a script can do.
-  See "The get ready script" below. It does nothing until the person starts it.
+  See "The get ready script" below. It does nothing until the person agrees to the
+  steps in setupcheck's window, or starts it themselves.
 * **A summary in the terminal**, in the same order as the page. At the top, kept
   short: the first line (`Ready to build <App>` or `<N> things to fix`, `1 thing to
   fix` for one), which app file was used and any warning about it, who your fixes
@@ -139,12 +140,40 @@ written, and an old one in the results folder is removed.
 
 What the script contains:
 
-* Only what going through the items in setupcheck could do: the commands built by
-  the one install-command builder (system installers, Rust's installer,
-  `cargo install --locked`, the fork-and-download, and the app's `cargo build` from
-  `[build]` with its allowlisted settings), in the order they must be done. Steps
-  that are only shown to a person (starting the app, its tests, its own scripts) are
-  never in it.
+* Only commands built by the one install-command builder (system installers, the two
+  official installers below, Rust's own tools, `cargo install --locked`, the
+  fork-and-download, and the app's `cargo build` from `[build]` with its allowlisted
+  settings), in the order they must be done. The app's test steps are never in it.
+  Its start steps are, in one place only (see "Starting the app at the end").
+* **A fresh computer:** the script has a step for everything a fresh computer lacks.
+  * **macOS without Homebrew:** the first step is "Installing Homebrew, the installer
+    many Mac tools come through, from Homebrew's own website", with Homebrew's own
+    command, exactly as shown on https://brew.sh:
+    `/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"`.
+    Homebrew's installer asks the person to press Return and for their Mac password
+    (the list of steps says so beforehand), and installs Apple's command line tools
+    if they are missing, so no separate step for those is added. After it, the
+    script adds Homebrew's own "Next steps" line to `~/.zprofile` on Apple-chip Macs
+    (`eval "$(/opt/homebrew/bin/brew shellenv)"`, once), so new terminal windows find
+    Homebrew's programs; in the same run `refresh_path` finds `brew` in
+    `/opt/homebrew/bin` (Apple chip) or `/usr/local/bin` (Intel).
+  * **Rust on macOS and Linux:** "Installing Rust with Rust's own installer", with
+    the command shown on https://rustup.rs, plus `-y` so it installs the usual
+    choices without asking: `curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y`.
+    Without `curl` (a fresh Ubuntu desktop has `wget` but not `curl`):
+    `wget -qO- https://sh.rustup.rs | sh -s -- -y`. With neither, curl is installed
+    first with the system's installer. Windows keeps winget (`Rustlang.Rustup`).
+    After Rust's installer, the script sets up Rust (`rustup default stable`) and adds
+    the parts and targets the app needs (`rustup target add ...`).
+  * **Linux system installs:** before the first apt install the script refreshes
+    apt's list (`sudo apt-get update`), and every system install in the script has
+    the "do not ask again" flag (`-y` for apt and dnf, `--noconfirm` for pacman),
+    because the person has agreed once. Going through the items with `--fix` keeps
+    asking as before.
+  * **Windows without winget:** the item stays "by hand", with numbered steps
+    (Microsoft Store, "App Installer"). setupcheck never agrees to a licence or to
+    the terms of winget's source for the person: when winget asks, the person reads
+    the terms and answers themselves (the steps say so beforehand).
 * Three things done together with the person: the GitHub sign-in (started; the
   person finishes it in the web browser; it says first that a GitHub account is
   needed and where to make one), the Git name and email (typed by the person), and
@@ -165,17 +194,28 @@ What it does when started:
    project on GitHub, it shows the warning and asks whether to go on.
 2. Lists every step it is about to take, and anything it cannot do (those are done
    by hand; the page explains how).
-3. Asks once: "Press Enter to start, or close this window to cancel." Then it runs
+3. Asks once: "Press Enter to start, or close this window to cancel." (Steps 1 to 3
+   are left out when setupcheck started the script after the person agreed in its
+   window; see "Getting the computer ready in the same window".) Then it runs
    straight through. It still asks for what only the person can give: their
    password (asked by the computer itself; nothing shows as it is typed), their Git
    name and email, the sign-in in the web browser, and yes or no before the build.
 4. For each step prints "Step 3 of 7: installing Git", what it is, why, how long it
    takes and what is normal, then runs it.
-5. Stops at the first step that fails, says which step failed and that nothing after
-   it was done, and what to do next, with the name of its log file.
+5. Stops at the first step that fails (ending with exit code 3), says which step
+   failed and that nothing after it was done, and what to do next, with the name of
+   its log file.
 6. Keeps a log file beside itself (`Get ready for <App>.log`).
 7. At the end runs setupcheck again for the same app file and source folder (with
-   the full path of the setupcheck that wrote it), so the person sees the new result.
+   the full path of the setupcheck that wrote it), with `--check-only` and
+   `--out` set to the script's own folder, so the person sees the new result and
+   the new page replaces the old one. That check never offers anything. Then, only
+   after a build that worked in this run, it offers to start the app (see "Starting
+   the app at the end"). The script ends with that check's exit code.
+
+The bash script is one `{ ... }` block, and in the `.cmd` file `cmd.exe` stops reading
+on the line that starts PowerShell (`... & exit /b`), so the check at the end can
+write a new copy of the script while it is running.
 
 Making a tool installed by the script usable in the same run:
 
@@ -322,12 +362,101 @@ Every item that is not ready gets a plain description of what is wrong and why i
 needed. Where a command exists for this computer, it is shown in the terminal, on the
 results page and in the JSON.
 
-Without `--fix`, setupcheck only checks: it never offers to install anything. The way
-for a person to get the computer ready is the "get ready" script at the top of the
-results page. After the summary, the last line in the terminal says what to do next:
-that the results page has opened in the web browser and to do what the top of it says;
-or, when the page was not opened, where the page file is and to open it; or, when
-nothing needs doing, that the computer is ready and nothing more is needed.
+### Getting the computer ready in the same window
+
+When a person starts setupcheck in a terminal window (including by double-clicking
+it), without `--check-only` or `--fix`, and the "get ready" script has at least one
+step, setupcheck does not just point at the page. After the summary it says, in the
+same window:
+
+```
+This computer is not ready for <App> yet. setupcheck can get it ready now, in this window.
+It will do these <N> steps, in this order:
+  1. ...
+It cannot do these; do them by hand (the results page explains how):    (only when there are some)
+  - ...
+Some steps ask for your computer's own password. Nothing shows on the screen while you type it; that is normal. Type it and press Enter.
+Some steps take a long time and print many lines. That is normal.
+Press Enter to start, or type no and press Enter to stop here:
+```
+
+The list and the "normal" lines are the script's own (made from the same plan by the
+same code). On Windows the password line is "Some steps make Windows ask "Do you
+want to allow this app to make changes to your device?": click Yes." On macOS the
+question says Return. For an app file from outside the app's own repository the
+trust question comes first; a no there is the same as a no here.
+
+This is the one start question. Only an empty line (Enter) or `yes` starts; `no`,
+anything else, or the end of the input is a no.
+
+* **On Enter**, setupcheck starts the script itself, in the results folder, attached
+  to the same window so its questions and password prompts work, with the fixed
+  setting `SETUPCHECK_STARTED_BY_CHECKER=1` (never anything from an app file). How
+  each is started: `bash "<results folder>/Get ready for <App>.sh"` on Linux,
+  `bash "<results folder>/Get ready for <App>.command"` on macOS, and
+  `cmd /D /C call "<results folder>\Get ready for <App>.cmd"` on Windows. With that
+  setting the script does not show its list or ask its start question again (or its
+  trust question, which setupcheck has asked), does not ask "Press Enter to close
+  this window". Its last check opens the page from that check (unless setupcheck
+  was started with `--no-open`, which it passes on with the fixed setting
+  `SETUPCHECK_NO_OPEN=1`). Everything else is the same: the
+  GitHub sign-in, typing the Git name and email, the separate yes or no before the
+  build, stopping at the first failure with its plain message, and the log.
+  When the script ends, setupcheck says plainly how it went:
+  * all steps worked and the last check found nothing missing;
+  * the steps are done but the last check found things still needed (for example a
+    build left for later);
+  * a step did not work (the lines above say what), or the script could not be
+    started or stopped early: then setupcheck checks the computer again itself and
+    saves new results.
+
+  After the script's own last check, that check has opened the page; when
+  setupcheck checked again itself, it opens the page from that check now. Only one
+  page is opened in a run.
+* **On no**, it says "Nothing was changed." and how to start the same steps later:
+  on macOS and Windows, open the results folder and double-click the script; on
+  Linux, the whole `bash '<path>'` command to paste. Then it opens the page as usual.
+
+With no terminal, with `--check-only`, or when the script has no steps, nothing is
+offered. The last line in the terminal says what to do next: that the results page
+has opened in the web browser and to do what the top of it says; or, when the page
+was not opened, where the page file is and to open it; or, when nothing needs doing,
+that the computer is ready and nothing more is needed. The check that the script runs
+at its end leaves the window's last line to the setupcheck that started it.
+
+### Starting the app at the end
+
+After a build that worked in this run of the "get ready" script, and after the last
+check (and its page), the script asks once:
+
+```
+<App> opens in a window of its own. This window waits until <App> is closed.
+Start <App> now? Type yes and press Enter to start it, or just press Enter to leave it:
+```
+
+On yes it runs the app file's start steps for this system, in order, in the app's
+folder; it stops at the first that fails and says so. This is the one place a start
+step is ever run, and it is the same whether setupcheck started the script or the
+person did (by double-clicking it). Rules:
+
+* Only start steps, never test steps. In the code a start step is its own type
+  (`StartStep`), made only from the app file's start steps; `start_commands` is the
+  only way to make a command that starts the app, and test steps cannot be passed to
+  it.
+* When any start step for this system is marked `keeps_running` (ArtCraft on Windows
+  needs two windows), nothing is started: the steps are shown as before.
+* A cargo start step may run only `cargo run`, `cargo xtask` or `cargo tauri` with
+  plain words (checked again); any other is only shown. A script start step runs
+  with `bash ./<path>` for a `.sh` file (otherwise `./<path>`) on macOS and Linux,
+  and on Windows with `powershell -NoProfile -ExecutionPolicy Bypass -File .\<path>`
+  for a `.ps1` file or `cmd /D /C call .\<path>` for a `.cmd` or `.bat` file.
+* The trust question for an app file from elsewhere has been asked before the
+  script ran at all.
+
+The page's "Build and try" item says the same: the script offers to start the app,
+or the person uses the commands shown.
+
+### Going through the items one at a time (`--fix`)
 
 Starting setupcheck with `--fix` (for people and AI assistants who ask for it by name)
 goes through the items one at a time.
@@ -362,14 +491,24 @@ for you to press Enter:
 
 These are built into the program:
 
-* **A check writes only its results folder (including the "get ready" script, which
-  does nothing until the person starts it) and its own small settings file** (which
-  remembers the folder you chose for source code). Nothing else on the computer is
-  changed unless you answer yes for that item.
+* **A check writes only its results folder (including the "get ready" script) and
+  its own small settings file** (which remembers the folder you chose for source
+  code). Nothing else on the computer is changed unless the person presses Enter at
+  the one start question (which runs the "get ready" script), starts the script
+  themselves, or, with `--fix`, answers yes for an item.
+* **Two official installers are downloaded and run, from these two fixed
+  addresses, and nothing else is ever downloaded and run:** Homebrew's installer
+  from `https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh` (macOS)
+  and Rust's installer from `https://sh.rustup.rs` (macOS and Linux). Each is one
+  fixed command built into setupcheck (see "The get ready script"); nothing from an
+  app file goes into them. They are the only commands run through a shell
+  (`/bin/bash -c` and `sh -c`, with that fixed text).
 * **Install commands come only from the program's own fixed list of installers:**
+  the two official installers above,
   `rustup` (`toolchain install`, `component add`, `target add`, `default`, `update`),
   `cargo install --locked`, `winget install`, `brew install`, `xcode-select --install`,
-  `apt-get install`, `dnf install` and `pacman -S` through `sudo`, and
+  `apt-get install` (and `apt-get update` in the script), `dnf install` and
+  `pacman -S` through `sudo`, and
   `gh repo fork <owner>/<repo> --clone` (run in the folder for source code; the
   repository comes only from the app file's checked `links.repository`). With `sudo` your
   computer asks for your password itself; setupcheck never reads, asks for or stores a
@@ -379,7 +518,10 @@ These are built into the program:
   rule for its installer (table below), and the whole file is refused if anything
   fails. The install-command builder checks each name again before it makes a command. Unknown fields are refused too, so a
   misspelt or extra field cannot slip through. Commands are started directly, never
-  through a shell.
+  through a shell (except the two fixed official installers above).
+* **Starting the app** happens only in the one offer at the end of the "get ready"
+  script, after a build that worked, from the app file's start steps (see "Starting
+  the app at the end").
 * **Building the app runs only `cargo check` or `cargo build`**, in the app's downloaded
   folder, with words and settings from short built-in lists (see `[build]` below).
   setupcheck never runs the app, its tests, its scripts or any other shown step; those
@@ -706,7 +848,11 @@ Field notes:
   and `command`), `not_done_by_script` and `refused_reason`.
 * `rerun_words` is the full path of setupcheck followed by the app file (or `--url`
   and its link); the script uses it to check again at the end. `build_command` is
-  the app's build command in its folder, once the folder is known.
+  the app's build command in its folder, once the folder is known. `app_start` is
+  `null`, or the app's folder (`folder`) and the commands that start it
+  (`commands`, each with `program`, `args`, `env` and `text`), used by the script's
+  offer at the end; it is `null` when a start step keeps running or cannot be
+  started.
 * `deep_check_ran` is `true` when an AI assistant's `--deep` check ran the app's check
   command in its downloaded folder.
 * `computer.system` is `windows`, `macos`, `linux` or `other`. `computer.linux_type` is
@@ -729,7 +875,9 @@ Field notes:
   such items are shown in full but not listed again in `next_steps` or offered on
   their own.
 * `install.installer` is one of `rustup`, `cargo`, `winget`, `homebrew`, `xcode-select`,
-  `apt`, `dnf`, `pacman`, `gh-fork`, `cargo-build`. `program` and `args` are exactly
+  `apt`, `dnf`, `pacman`, `gh-fork`, `cargo-build`, `homebrew-official`,
+  `rustup-official`. `fix.then_install`, when present, is a command that works only
+  once Rust's installer is there (the script uses it after that step). `program` and `args` are exactly
   what would be started on a yes. `install.run_in` is the folder it runs in (made first
   if needed), or `null`. `install.what_happens` and `install.how_to_tell` are the plain
   explanations for that installer. `install.env` lists the settings it runs with, as
@@ -737,7 +885,8 @@ Field notes:
 
 Item ids: `operating-system`, `chip`, `disk-space`, `memory`, `reach-github`,
 `reach-crates`, `git`, `git-name`, `git-email`, `gh`, `gh-signed-in`, `fork`,
-`package-installer`, `rustup`, `rustc`, `cargo`, `rust-pinned`,
+`package-installer`, `curl` (Linux, only when neither curl nor wget is there),
+`rustup`, `rustc`, `cargo`, `rust-pinned`,
 `rust-component-<name>`, `rust-target-<name>`, `system-compiler`, `pkg-config` (Linux),
 `tool-<id>`, `system-packages`, `source-folder`, `source-code`, `build`.
 

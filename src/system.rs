@@ -74,6 +74,16 @@ pub trait System {
         args: &[&str],
         env: &[(String, String)],
     ) -> bool;
+    /// Run a program in a folder, connected to the person's terminal (its questions
+    /// and password prompts work), and return its exit code. `None` if it could not
+    /// be started. Used only to start the "get ready" script the person agreed to.
+    fn run_attached(
+        &self,
+        dir: &Path,
+        program: &str,
+        args: &[&str],
+        env: &[(String, String)],
+    ) -> Option<i32>;
     fn read_file(&self, path: &str) -> Option<String>;
     /// Write a small text file, making its folder first. Used only for the
     /// checker's own settings file.
@@ -102,6 +112,9 @@ pub trait System {
     fn ask_yes_no(&self, question: &str) -> bool;
     /// Ask for a line of text. Pressing Enter gives `default`.
     fn ask_text(&self, question: &str, default: &str) -> String;
+    /// Ask the one start question: true only when the person presses Enter on an
+    /// empty line (or types yes). "no", anything else, or the end of input is false.
+    fn ask_start(&self, question: &str) -> bool;
     /// True when a person can answer questions (input comes from a terminal).
     fn is_terminal(&self) -> bool;
     /// Show a message and wait until the person presses Enter.
@@ -160,6 +173,22 @@ impl System for RealSystem {
                     .envs(env.iter().map(|(k, v)| (k, v))),
             )
         })
+    }
+
+    fn run_attached(
+        &self,
+        dir: &Path,
+        program: &str,
+        args: &[&str],
+        env: &[(String, String)],
+    ) -> Option<i32> {
+        Command::new(program)
+            .args(args)
+            .current_dir(dir)
+            .envs(env.iter().map(|(k, v)| (k, v)))
+            .status()
+            .ok()
+            .map(|s| s.code().unwrap_or(-1))
     }
 
     fn run_visible(&self, program: &str, args: &[&str]) -> bool {
@@ -267,6 +296,19 @@ impl System for RealSystem {
             return default.to_string();
         }
         line.trim().to_string()
+    }
+
+    fn ask_start(&self, question: &str) -> bool {
+        print!("{question}: ");
+        let _ = std::io::stdout().flush();
+        let mut line = String::new();
+        match std::io::stdin().lock().read_line(&mut line) {
+            Ok(n) if n > 0 => {
+                let a = line.trim().to_lowercase();
+                a.is_empty() || a == "y" || a == "yes"
+            }
+            _ => false,
+        }
     }
 
     fn is_terminal(&self) -> bool {

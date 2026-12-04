@@ -3,9 +3,13 @@
 //! There are two kinds, kept apart by their types:
 //! - `RunnableCargo`: a `cargo check` or `cargo build` the checker itself may run,
 //!   built only from allowlisted pieces and allowlisted settings.
-//! - `Shown`: a step only shown to the person (starting the app, running its
-//!   tests, a step before those). It has no way to become something the checker
-//!   runs: the install-command builder accepts only `RunnableCargo`.
+//! - `Shown`: a step only shown to the person (running the app's tests, or a
+//!   start step that cannot be started). It has no way to become something the
+//!   checker runs: the install-command builder accepts only `RunnableCargo`.
+//! - `StartStep`: one of the app file's start steps for this system. Only
+//!   `app_commands` makes these, and only from start steps. `start_commands` turns
+//!   a whole list of them into `StartCommand`s, the one way a command that starts
+//!   the app is made; test steps are `Shown` and cannot be passed to it.
 
 use crate::appfile::{AppFile, StepSpec};
 use crate::platform;
@@ -372,13 +376,140 @@ impl Shown {
     }
 }
 
+/// One of the app file's start steps for this system. Its field is private: only
+/// `app_commands` makes one, from a start step (never from a test step).
+#[derive(Debug, Clone, PartialEq)]
+pub struct StartStep(Shown);
+
+impl std::ops::Deref for StartStep {
+    type Target = Shown;
+    fn deref(&self) -> &Shown {
+        &self.0
+    }
+}
+
+/// A command that starts the app, in the app's own folder. Its fields are private:
+/// it is made only by `start_commands`, from start steps.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct StartCommand {
+    program: String,
+    args: Vec<String>,
+    env: Vec<(String, String)>,
+    /// The command as a person would type it.
+    text: String,
+}
+
+impl StartCommand {
+    pub fn program(&self) -> &str {
+        &self.program
+    }
+    pub fn args(&self) -> &[String] {
+        &self.args
+    }
+    pub fn env(&self) -> &[(String, String)] {
+        &self.env
+    }
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+}
+
+/// Cargo subcommands a start step may run. A start step with any other (for
+/// example `test`) is only shown.
+pub const START_SUBCOMMANDS: [&str; 3] = ["run", "xtask", "tauri"];
+
+/// The commands that start the app, in order: all of this system's start steps,
+/// or `None` when there are none, when any of them keeps running (then they need
+/// windows of their own and are only shown), or when one cannot be started here.
+pub fn start_commands(steps: &[StartStep], os: OsKind) -> Option<Vec<StartCommand>> {
+    if steps.is_empty() || steps.iter().any(|s| s.keeps_running) {
+        return None;
+    }
+    steps.iter().map(|s| startable(&s.0, os)).collect()
+}
+
+fn startable(step: &Shown, os: OsKind) -> Option<StartCommand> {
+    let text = step.line(os);
+    match &step.step {
+        ShownStep::Cargo {
+            args,
+            env,
+            app_words,
+        } => {
+            // Checked again here, as when the app file was read.
+            validate_shown_cargo(args).ok()?;
+            validate_app_words(app_words).ok()?;
+            let env_map: BTreeMap<String, String> = env.iter().cloned().collect();
+            validate_settings(&env_map).ok()?;
+            if !START_SUBCOMMANDS.contains(&args.first()?.as_str()) {
+                return None;
+            }
+            let mut words = args.clone();
+            if !app_words.is_empty() {
+                words.push("--".into());
+                words.extend(app_words.iter().cloned());
+            }
+            Some(StartCommand {
+                program: "cargo".into(),
+                args: words,
+                env: env.clone(),
+                text,
+            })
+        }
+        ShownStep::Script { path } => {
+            validate_script(path).ok()?;
+            let (program, args): (&str, Vec<String>) = match os {
+                OsKind::Windows => {
+                    let p = format!(".\\{}", path.replace('/', "\\"));
+                    if path.ends_with(".ps1") {
+                        (
+                            "powershell",
+                            vec![
+                                "-NoProfile".into(),
+                                "-ExecutionPolicy".into(),
+                                "Bypass".into(),
+                                "-File".into(),
+                                p,
+                            ],
+                        )
+                    } else if path.ends_with(".cmd") || path.ends_with(".bat") {
+                        ("cmd", vec!["/D".into(), "/C".into(), "call".into(), p])
+                    } else {
+                        return None;
+                    }
+                }
+                _ if path.ends_with(".sh") => ("bash", vec![format!("./{path}")]),
+                _ => (".", vec![]),
+            };
+            let (program, args) = if program == "." {
+                (format!("./{path}"), Vec::new())
+            } else {
+                (program.to_string(), args)
+            };
+            Some(StartCommand {
+                program,
+                args,
+                env: Vec::new(),
+                text,
+            })
+        }
+    }
+}
+
 /// All of an app's commands, for this system.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AppCommands {
     pub check: RunnableCargo,
     pub build: RunnableCargo,
-    pub start: Vec<Shown>,
+    pub start: Vec<StartStep>,
     pub test: Vec<Shown>,
+}
+
+impl AppCommands {
+    /// The start steps, to be shown.
+    pub fn start_shown(&self) -> Vec<Shown> {
+        self.start.iter().map(|s| s.0.clone()).collect()
+    }
 }
 
 fn os_name(os: OsKind) -> &'static str {
@@ -475,11 +606,11 @@ pub fn app_commands(app: &AppFile, os: OsKind) -> AppCommands {
             .map(shown_from)
             .collect()
     };
-    let mut start = here(&b.start);
+    let mut start: Vec<StartStep> = here(&b.start).into_iter().map(StartStep).collect();
     if start.is_empty() {
-        start = vec![plain_cargo(
+        start = vec![StartStep(plain_cargo(
             b.run_args.clone().unwrap_or_else(|| default("run")),
-        )];
+        ))];
     }
     let mut test = here(&b.test);
     if test.is_empty() {
@@ -783,6 +914,75 @@ mod tests {
         assert_eq!(
             win.start[1].line(OsKind::Windows),
             ".\\script\\demo\\windows_rust_dev.ps1"
+        );
+    }
+
+    #[test]
+    fn start_commands_come_only_from_start_steps_in_order() {
+        let text = format!(
+            "{SAMPLE}\n[build]\n\
+             [[build.start]]\ncargo = [\"xtask\", \"models\"]\nenv = {{ SQLX_OFFLINE = \"true\" }}\n\
+             [[build.start]]\ncargo = [\"run\", \"-p\", \"demo\"]\napp_words = [\"--sample\"]\n\
+             [[build.test]]\ncargo = [\"test\", \"-p\", \"demo\"]\n"
+        );
+        let c = app_commands(&parse(&text).unwrap(), OsKind::Linux);
+        let s = start_commands(&c.start, OsKind::Linux).unwrap();
+        assert_eq!(s.len(), 2);
+        assert_eq!(s[0].program(), "cargo");
+        assert_eq!(s[0].args(), ["xtask", "models"]);
+        assert_eq!(
+            s[0].env(),
+            [("SQLX_OFFLINE".to_string(), "true".to_string())]
+        );
+        assert_eq!(s[1].args(), ["run", "-p", "demo", "--", "--sample"]);
+        assert_eq!(s[1].text(), "cargo run -p demo -- --sample");
+        // Test steps are `Shown`, a different type: `start_commands(&c.test, ..)`
+        // does not compile. None of their words is in any start command.
+        assert!(s.iter().all(|x| !x.args().contains(&"test".to_string())));
+    }
+
+    #[test]
+    fn keeps_running_or_test_like_start_steps_are_never_started() {
+        // A set with a step that keeps running (ArtCraft on Windows): shown only.
+        let text = format!(
+            "{SAMPLE}\n[build]\n\
+             [[build.start]]\nscript = \"script/demo/windows_frontend_dev.ps1\"\nsystems = [\"windows\"]\nkeeps_running = true\n\
+             [[build.start]]\nscript = \"script/demo/windows_rust_dev.ps1\"\nsystems = [\"windows\"]\n\
+             [[build.start]]\nscript = \"script/demo/unix_dev.sh\"\nsystems = [\"macos\", \"linux\"]\n"
+        );
+        let app = parse(&text).unwrap();
+        let win = app_commands(&app, OsKind::Windows);
+        assert_eq!(start_commands(&win.start, OsKind::Windows), None);
+        // The same app on macOS: its one script, with bash, in the app's folder.
+        let mac = start_commands(&app_commands(&app, OsKind::Macos).start, OsKind::Macos).unwrap();
+        assert_eq!(mac[0].program(), "bash");
+        assert_eq!(mac[0].args(), ["./script/demo/unix_dev.sh"]);
+        // A Windows PowerShell start script, when nothing keeps running.
+        let one = parse(&format!(
+            "{SAMPLE}\n[build]\n[[build.start]]\nscript = \"script/demo/start.ps1\"\n"
+        ))
+        .unwrap();
+        let w =
+            start_commands(&app_commands(&one, OsKind::Windows).start, OsKind::Windows).unwrap();
+        assert_eq!(w[0].program(), "powershell");
+        assert_eq!(
+            w[0].args(),
+            [
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+                ".\\script\\demo\\start.ps1"
+            ]
+        );
+        // A start step that is really a test run is only shown.
+        let t = parse(&format!(
+            "{SAMPLE}\n[build]\n[[build.start]]\ncargo = [\"test\", \"-p\", \"demo\"]\n"
+        ))
+        .unwrap();
+        assert_eq!(
+            start_commands(&app_commands(&t, OsKind::Linux).start, OsKind::Linux),
+            None
         );
     }
 

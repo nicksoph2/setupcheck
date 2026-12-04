@@ -1,7 +1,7 @@
 {
   "results_format": 1,
   "checker_version": "0.0.1-alpha",
-  "checked_at": "2026-12-04T14:19:17Z",
+  "checked_at": "2026-12-04T14:53:49Z",
   "ready": false,
   "headline": "3 things to fix",
   "counts": {
@@ -125,6 +125,19 @@
       ]
     ]
   },
+  "app_start": {
+    "folder": "/tmp/setupcheck-sample-src/artcraft",
+    "commands": [
+      {
+        "program": "bash",
+        "args": [
+          "./script/artcraft/unix_dev.sh"
+        ],
+        "env": [],
+        "text": "./script/artcraft/unix_dev.sh"
+      }
+    ]
+  },
   "script": {
     "status": "script",
     "file_name": "Get ready for ArtCraft.sh",
@@ -148,16 +161,26 @@
       },
       {
         "number": 2,
+        "item_id": "apt-update",
+        "title": "refreshing the list of programs this computer can install",
+        "what": "Your system keeps a list of the programs it can install. This fetches the newest one.",
+        "why": "With an old list, installing can fail because a package cannot be found.",
+        "how_long": "about a minute",
+        "asks": "Your computer's own password (nothing shows on the screen while you type it; that is normal).",
+        "command": "sudo apt-get update"
+      },
+      {
+        "number": 3,
         "item_id": "system-packages",
         "title": "installing System libraries",
         "what": "System libraries are pieces of shared code that come with the system. ArtCraft is built on top of them.",
         "why": "Without them, building ArtCraft stops with an error naming a missing library. The Linux libraries and tools it needs are: libwebkit2gtk-4.1-dev, libappindicator3-dev, librsvg2-dev, libssl-dev, libclang-dev, libasound2-dev, libxdo-dev, libdbus-1-dev.",
         "how_long": "about 1 to 10 minutes",
-        "asks": "Your computer's own password (nothing shows on the screen while you type it; that is normal), and \"Do you want to continue?\": type Y and press Enter.",
-        "command": "sudo apt-get install libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev libclang-dev libasound2-dev libxdo-dev libdbus-1-dev"
+        "asks": "Your computer's own password (nothing shows on the screen while you type it; that is normal).",
+        "command": "sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev libclang-dev libasound2-dev libxdo-dev libdbus-1-dev"
       },
       {
-        "number": 3,
+        "number": 4,
         "item_id": "tool-tauri-cli",
         "title": "installing Tauri command tool",
         "what": "Tauri command tool is a tool that ArtCraft uses.",
@@ -167,7 +190,7 @@
         "command": "cargo install tauri-cli --locked --version 2.10.0"
       },
       {
-        "number": 4,
+        "number": 5,
         "item_id": "source-code",
         "title": "making your own public copy of ArtCraft on GitHub and downloading its code",
         "what": "ArtCraft's code, downloaded to this computer (a \"clone\") from your own copy on GitHub.",
@@ -177,7 +200,7 @@
         "command": "mkdir -p \"/tmp/setupcheck-sample-src\"\ncd \"/tmp/setupcheck-sample-src\"\ngh repo fork storytold/artcraft --clone"
       },
       {
-        "number": 5,
+        "number": 6,
         "item_id": "build",
         "title": "building ArtCraft",
         "what": "Building turns ArtCraft's code into a program on this computer.",

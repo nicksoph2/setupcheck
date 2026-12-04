@@ -2,12 +2,17 @@
 # Get ready for SolidCraft: made by setupcheck 0.01 alpha for this computer.
 # It runs only commands that setupcheck made itself. Its log is kept beside it.
 
+{
 HERE="$(cd "$(dirname "$0")" && pwd)"
 LOG="$HERE/"'Get ready for SolidCraft.log'
 exec > >(tee -a "$LOG") 2>&1
 
 say() { printf '%s\n' "$1"; }
-close_window() { echo; read -r -p 'Press Enter to close this window.' _ < /dev/tty || true; }
+close_window() {
+  # Started by setupcheck in its own window: setupcheck says the last line.
+  [ "${SETUPCHECK_STARTED_BY_CHECKER:-}" = 1 ] && return 0
+  echo; read -r -p 'Press Enter to close this window.' _ < /dev/tty || true
+}
 fail() {
   say ''
   say "Step $1 did not work: $2."
@@ -15,7 +20,7 @@ fail() {
   say 'What to do: read the lines above to see what went wrong. Then start setupcheck again to see what is still missing.'
   say "You can also show this to an AI assistant: the whole record is in the file $LOG"
   close_window
-  exit 1
+  exit 3
 }
 refresh_path() {
   # Make tools installed just now usable in this same run.
@@ -33,6 +38,8 @@ refresh_path() {
 }
 
 refresh_path
+built=''
+if [ "${SETUPCHECK_STARTED_BY_CHECKER:-}" != 1 ]; then
 say 'This is the "get ready" script for SolidCraft, made by setupcheck for this computer.'
 say 'It will do these 5 steps, in this order:'
 say '  1. Signing in to GitHub'
@@ -44,6 +51,7 @@ say 'Some steps ask for your computer'\''s own password. Nothing shows on the sc
 say 'Some steps take a long time and print many lines. That is normal.'
 echo
 read -r -p 'Press Enter to start, or close this window to cancel. ' _ < /dev/tty
+fi
 
 # ---- step 1
 say ''
@@ -100,6 +108,7 @@ case "$build" in
   yes|y|YES|Yes)
     start=$SECONDS
     ( cd '/tmp/setupcheck-sample-src/solidcraft' && 'cargo' 'build' '--release' '-p' 'solidcraft' ) || fail 5 'building SolidCraft'
+    built=1
     mins=$(( (SECONDS - start) / 60 ))
     say "The build worked. It took about $mins minutes."
     ;;
@@ -109,5 +118,17 @@ refresh_path
 
 say ''
 say 'All steps are done. setupcheck now checks this computer again, so you can see the new result.'
-'/home/claude/setup-checker/target/release/setupcheck' '/home/claude/setup-checker/apps/solidcraft.toml' '--check-only' '--source-folder' '/tmp/setupcheck-sample-src'
+'/home/claude/setup-checker/target/release/setupcheck' '/home/claude/setup-checker/apps/solidcraft.toml' '--check-only' '--source-folder' '/tmp/setupcheck-sample-src' '--out' "$HERE"
+result=$?
+if [ "$built" = 1 ]; then
+  say ''
+  say 'SolidCraft opens in a window of its own. This window waits until SolidCraft is closed.'
+  read -r -p 'Start SolidCraft now? Type yes and press Enter to start it, or just press Enter to leave it: ' startapp < /dev/tty
+  case "$startapp" in
+    yes|y|YES|Yes)
+      ( cd '/tmp/setupcheck-sample-src/solidcraft' && 'cargo' 'run' '--release' '-p' 'solidcraft' '--' '--sample' ) || say 'SolidCraft stopped with an error. The lines above say what went wrong.' ;;
+  esac
+fi
 close_window
+exit $result
+}

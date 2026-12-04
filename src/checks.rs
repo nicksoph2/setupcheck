@@ -309,6 +309,13 @@ pub fn run_checks(sys: &dyn System, app: &AppFile, opts: &Options) -> Report {
             )
             .ok()
         }),
+        app_start: state.target.as_ref().and_then(|t| {
+            let cmds = appbuild::app_commands(app, os);
+            appbuild::start_commands(&cmds.start, os).map(|commands| AppStart {
+                folder: t.clone(),
+                commands,
+            })
+        }),
         script: None,
         how_to_paste: how_to_paste(os),
         next_steps: next_steps(&groups, os),
@@ -1094,11 +1101,16 @@ fn build_item(c: &Ctx, state: &SourceState, outcome: Option<&BuildOutcome>) -> I
     let cd = platform::cd_line(c.os, &target);
     let mut more = shown_commands(
         c,
-        &cmds.start,
+        &cmds.start_shown(),
         &cd,
         &format!("To start {app} and try it (this builds it first if needed)"),
     );
     let start_count = more.len();
+    let start_words = if appbuild::start_commands(&cmds.start, c.os).is_some() {
+        format!(" After a build that works, the \"get ready\" script asks \"Start {app} now?\" and starts it for you on yes. You can also start it yourself with the commands below.")
+    } else {
+        format!(" setupcheck does not start {app} for you, because its start steps must be done by hand (for example in windows of their own): use the commands below.")
+    };
     more.extend(shown_commands(
         c,
         &cmds.test,
@@ -1116,7 +1128,7 @@ fn build_item(c: &Ctx, state: &SourceState, outcome: Option<&BuildOutcome>) -> I
     )
     .ok();
     let mut fix = Fix {
-        advice: format!("Build {app} in its folder. You can type the 2 lines below yourself, or let the \"get ready\" script at the top of the results page do it for you."),
+        advice: format!("Build {app} in its folder. You can type the 2 lines below yourself, or let the \"get ready\" script at the top of the results page do it for you.{start_words}"),
         install: build_cmd,
         do_it_yourself: Some(format!("{cd}\n{build_text}")),
         more_commands: more.clone(),
@@ -1155,7 +1167,7 @@ fn build_item(c: &Ctx, state: &SourceState, outcome: Option<&BuildOutcome>) -> I
                 ));
             }
             i.fix = Some(Fix {
-                advice: format!("{app} builds on this computer. To start it and try it, use the commands below."),
+                advice: format!("{app} builds on this computer. To start it and try it, use the commands below. (When the \"get ready\" script builds {app}, it offers to start it for you at the end.)"),
                 steps,
                 more_commands: more,
                 ..Default::default()
@@ -1205,21 +1217,70 @@ fn build_checks(c: &Ctx) -> Vec<Item> {
 
     let why_rustup = "Without it, Rust cannot be installed or kept at the version the app needs.";
     let rustup_ok = first_line(sys, "rustup", &["--version"]).is_some();
-    let rustup_first = || {
-        manual(
+    let rustup_first = |then: Option<Need>| {
+        let mut f = manual(
             "This comes with Rust's installer, rustup, which must be installed first.",
             &["Do the step for the Rust installer (rustup) first (it comes earlier in \"What is missing from this computer\").", "Then check again."],
-        )
+        );
+        f.then_install = then.and_then(|n| install::build(&n, c.os, c.family).ok());
+        f
     };
-    out.push(if rustup_ok {
-        item("rustup", "Rust installer (rustup)", why_rustup, Status::Ready, first_line(sys, "rustup", &["--version"]).unwrap_or_default())
+    let rustup_item = if rustup_ok {
+        item(
+            "rustup",
+            "Rust installer (rustup)",
+            why_rustup,
+            Status::Ready,
+            first_line(sys, "rustup", &["--version"]).unwrap_or_default(),
+        )
     } else {
-        let mut f = c.install_fix("Install Rust's installer, rustup.", &Need::Rustup);
+        let fetch = if sys.find_program("curl") || !sys.find_program("wget") {
+            install::Fetch::Curl
+        } else {
+            install::Fetch::Wget
+        };
+        // Rust's installer is downloaded with curl or wget. With neither, curl is
+        // installed first with the system's own installer.
+        if c.os == OsKind::Linux && !sys.find_program("curl") && !sys.find_program("wget") {
+            let mut f = c.install_fix(
+                "Install curl, the download tool Rust's installer is fetched with.",
+                &Need::Package(PackageNames {
+                    apt: Some("curl".into()),
+                    dnf: Some("curl".into()),
+                    pacman: Some("curl".into()),
+                    ..Default::default()
+                }),
+            );
+            if f.install.is_some() {
+                f.how_to_tell = "It has worked when, in a terminal window, typing curl --version and pressing Enter prints a version number.".into();
+            }
+            out.push(with_fix(
+                item(
+                    "curl",
+                    "Download tool (curl)",
+                    "Without it, Rust's own installer cannot be downloaded.",
+                    Status::Missing,
+                    "Neither curl nor wget was found on this computer.",
+                ),
+                f,
+            ));
+        }
+        let mut f = c.install_fix("Install Rust's installer, rustup.", &Need::Rustup { fetch });
         if f.install.is_some() {
             f.how_to_tell = "When it has finished, close the terminal window and open a new one, so that the new programs are found. Then type rustup --version and press Enter: it should print a version number.".into();
         }
-        with_fix(item("rustup", "Rust installer (rustup)", why_rustup, Status::Missing, "Not found on this computer."), f)
-    });
+        with_fix(
+            item(
+                "rustup",
+                "Rust installer (rustup)",
+                why_rustup,
+                Status::Missing,
+                "Not found on this computer.",
+            ),
+            f,
+        )
+    };
+    out.push(rustup_item);
 
     // rustc at the minimum version
     let min = app.rust.minimum.as_deref().and_then(Version::parse);
@@ -1228,7 +1289,7 @@ fn build_checks(c: &Ctx) -> Vec<Item> {
     let rustc = match first_line(sys, "rustc", &["--version"]) {
         None => with_fix(
             item("rustc", rustc_name, why_rustc, Status::Missing, "Not found on this computer."),
-            if rustup_ok { c.install_fix("Install Rust.", &Need::DefaultStableRust) } else { rustup_first() },
+            if rustup_ok { c.install_fix("Install Rust.", &Need::DefaultStableRust) } else { rustup_first(Some(Need::DefaultStableRust)) },
         ),
         Some(line) => match (Version::find_in(&line), min) {
             (Some(v), Some(m)) if v < m => with_fix(
@@ -1272,7 +1333,7 @@ fn build_checks(c: &Ctx) -> Vec<Item> {
             if rustup_ok {
                 c.install_fix("Install Rust.", &Need::DefaultStableRust)
             } else {
-                rustup_first()
+                rustup_first(Some(Need::DefaultStableRust))
             },
         ),
     });
@@ -1293,7 +1354,7 @@ fn build_checks(c: &Ctx) -> Vec<Item> {
         out.push(if pinned_installed {
             item("rust-pinned", &name, &why, Status::Ready, "Installed.")
         } else if !rustup_ok {
-            with_fix(item("rust-pinned", &name, &why, Status::Missing, "This cannot be checked until Rust's installer (rustup) is installed."), rustup_first())
+            with_fix(item("rust-pinned", &name, &why, Status::Missing, "This cannot be checked until Rust's installer (rustup) is installed."), rustup_first(Some(Need::Toolchain { name: p.clone(), components: app.rust.components.clone(), targets: app.rust.targets.clone() })))
         } else {
             with_fix(
                 item("rust-pinned", &name, &why, Status::NeedsAttention, "Not installed yet."),
@@ -1371,7 +1432,17 @@ fn build_checks(c: &Ctx) -> Vec<Item> {
                     Status::Missing,
                     "This cannot be checked until Rust's installer (rustup) is installed.",
                 ),
-                rustup_first(),
+                rustup_first(Some(if kind == "component" {
+                    Need::Component {
+                        name: name.clone(),
+                        toolchain: pinned.clone(),
+                    }
+                } else {
+                    Need::Target {
+                        name: name.clone(),
+                        toolchain: pinned.clone(),
+                    }
+                })),
             )
         } else if !pinned_installed {
             with_fix(
@@ -1486,7 +1557,7 @@ fn installer_check(c: &Ctx) -> Item {
                         "Click the Start button, type Microsoft Store, and press Enter.",
                         "In the Store, search for App Installer.",
                         "Click Get or Update, and wait until it has finished.",
-                        "Close any terminal windows, open a new one, and check again.",
+                        "Close any terminal windows, open a new one, and check again. The first time winget is used, it may ask whether you agree to the terms of its source (the Microsoft Store): read them and answer yourself; setupcheck never agrees for you.",
                     ],
                 );
                 f.link = Some("https://apps.microsoft.com/detail/9nblggh4nns1".into());
@@ -1508,12 +1579,14 @@ fn installer_check(c: &Ctx) -> Item {
             if present {
                 item("package-installer", name, why, Status::Ready, "Found.")
             } else {
-                let mut f = type_it(
-                    "Install Homebrew. The command below is the one shown on Homebrew's own website, https://brew.sh.",
-                    "/bin/bash -c \"$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)\"",
-                    "It asks for your password: type the password you use to log in to this Mac and press Return. Nothing shows on the screen while you type it; that is normal. It then says what it will install and asks you to press Return to continue. It takes 5 to 15 minutes. If Apple's command line tools are missing, it installs them too. At the end it shows \"Next steps\" with two or three commands to run: copy each of them from the terminal window, paste it, and press Return.",
-                    "It has worked when, in a new terminal window, typing brew --version and pressing Return prints a version number.",
+                let mut f = c.install_fix(
+                    "Install Homebrew, with the command shown on Homebrew's own website, https://brew.sh.",
+                    &Need::Homebrew,
                 );
+                f.what_happens = String::from(
+                    "It asks for your password: type the password you use to log in to this Mac and press Return. Nothing shows on the screen while you type it; that is normal. It then says what it will install and asks you to press Return to continue. It takes 5 to 15 minutes. If Apple's command line tools are missing, it installs them too. At the end it shows \"Next steps\" with two or three commands to run: copy each of them from the terminal window, paste it, and press Return. (The \"get ready\" script does those for you.)",
+                );
+                f.how_to_tell = "It has worked when, in a new terminal window, typing brew --version and pressing Return prints a version number.".into();
                 f.link = Some("https://brew.sh".into());
                 with_fix(
                     item(
@@ -2184,10 +2257,10 @@ mod tests {
     }
 
     #[test]
-    fn missing_rustup_installs_through_the_system_installer() {
+    fn missing_rustup_installs_with_rusts_own_installer_except_on_windows() {
         let want = [
-            (OsKind::Linux, "sudo apt-get install rustup"),
-            (OsKind::Macos, "brew install rustup"),
+            (OsKind::Linux, crate::install::RUSTUP_INSTALL_CURL),
+            (OsKind::Macos, crate::install::RUSTUP_INSTALL_CURL),
             (
                 OsKind::Windows,
                 "winget install --id Rustlang.Rustup --exact --source winget",
@@ -2857,7 +2930,7 @@ mod tests {
     }
 
     #[test]
-    fn start_and_test_steps_are_shown_but_never_run_or_offered() {
+    fn start_and_test_steps_are_shown_and_only_start_steps_reach_the_start_offer() {
         let a = app_with_build(
             "[[build.start]]\ncargo = [\"xtask\", \"models\"]\n\
              [[build.start]]\ncargo = [\"run\", \"--release\", \"-p\", \"demo\"]\napp_words = [\"--sample\", \"--control\", \"7990\"]\nnote = \"Add the name of a file after --sample to open it.\"\n\
@@ -2886,7 +2959,23 @@ mod tests {
                 .any(|m| m.label.contains("Note: Add the name of a file")));
             // The only thing the checker may run here is the build.
             assert_eq!(f.install.as_ref().unwrap().args[0], "build");
-            // Going through the items never starts a shown step.
+            // The start steps (and never the test steps) become the start commands
+            // the "get ready" script offers after a build that worked.
+            let start = r.app_start.as_ref().unwrap();
+            let words: Vec<String> = start
+                .commands
+                .iter()
+                .map(|c| c.text().to_string())
+                .collect();
+            assert_eq!(
+                words,
+                [
+                    "cargo xtask models",
+                    "cargo run --release -p demo -- --sample --control 7990"
+                ]
+            );
+            // Going through the items one at a time never starts the app or its tests:
+            // the one place a start step may run is the script's offer at the end.
             for _ in 0..10 {
                 s.answer(true);
             }

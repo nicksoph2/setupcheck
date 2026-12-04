@@ -22,7 +22,8 @@ This is an early test version (0.01 alpha). It may have mistakes.
 5. A blue box says "Windows protected your PC". Click **More info**, then click **Run anyway**.
 6. A black window opens and shows a numbered list of apps. Type the number of your app and press **Enter**.
 7. It asks which folder the app's code should go in. Press **Enter** to use the folder it suggests. To pick a different folder, type **b** and press **Enter**, then choose the folder in the window that opens.
-8. A page opens in your web browser. Do what the top of that page says.
+8. It lists what it will do to get your computer ready. Press **Enter** and it does it for you. It may ask for your password, and it asks you to sign in to GitHub.
+9. When it finishes, a page opens in your web browser and shows the result.
 
 The blue box in step 5 appears because setupcheck is new and has not been signed with
 Microsoft. Only click Run anyway for a file you downloaded from this page.
@@ -40,7 +41,8 @@ Microsoft. Only click Run anyway for a file you downloaded from this page.
 5. Double-click **setupcheck** again. Click **Open Anyway**.
 6. A window opens and shows a numbered list of apps. Type the number of your app and press **Return**.
 7. It asks which folder the app's code should go in. Press **Return** to use the folder it suggests. To pick a different folder, type **b** and press **Return**, then choose the folder in the window that opens.
-8. A page opens in your web browser. Do what the top of that page says.
+8. It lists what it will do to get your computer ready. Press **Return** and it does it for you. It may ask for your password, and it asks you to sign in to GitHub.
+9. When it finishes, a page opens in your web browser and shows the result.
 
 Steps 3 to 5 are needed once, because setupcheck is new and has not been signed with
 Apple. Only click Open Anyway for a file you downloaded from this page.
@@ -63,7 +65,8 @@ Apple. Only click Open Anyway for a file you downloaded from this page.
 
 6. It shows a numbered list of apps. Type the number of your app and press **Enter**.
 7. It asks which folder the app's code should go in. Press **Enter** to use the folder it suggests. To pick a different folder, type **b** and press **Enter**, then choose the folder in the window that opens.
-8. A page opens in your web browser. Do what the top of that page says.
+8. It lists what it will do to get your computer ready. Press **Enter** and it does it for you. It may ask for your password, and it asks you to sign in to GitHub.
+9. When it finishes, a page opens in your web browser and shows the result.
 
 ---
 

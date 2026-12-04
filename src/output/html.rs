@@ -272,7 +272,7 @@ pub fn render(report: &Report) -> String {
     match script.map(|s| s.status.as_str()) {
         Some("script") => {
             let sc = script.unwrap_or_else(|| unreachable!());
-            h.push_str("<p>setupcheck has made a script that does every step in section 2 for you, in order. It lists them, asks you once before it starts, then runs straight through. It asks you for things only you can give: your password, your name and email, and whether to build the app at the end.</p>\n");
+            h.push_str("<p>If you typed no when setupcheck offered to get this computer ready in its own window, or you want to do it later, this is how to start the same steps. setupcheck has made a script that does every step in section 2 for you, in order. It lists them, asks you once before it starts, then runs straight through. It asks you for things only you can give: your password, your name and email, and whether to build the app at the end.</p>\n");
             h.push_str(&format!(
                 "<p><strong>The script:</strong> {}<br><strong>Where it is:</strong> <code>{}</code></p>\n",
                 escape(&sc.file_name.clone().unwrap_or_default()),
@@ -439,7 +439,7 @@ pub fn render(report: &Report) -> String {
         }
     }
     h.push_str(&format!(
-        "<footer>Made by setupcheck {}. A check saves only its results (including the \"get ready\" script, which does nothing until you start it yourself) and its own small settings file; nothing else on this computer is changed unless you answer yes for that item.</footer>\n</main>\n<script>{SCRIPT}</script>\n</body>\n</html>\n",
+        "<footer>Made by setupcheck {}. A check saves only its results (including the \"get ready\" script, which does nothing until you agree to its steps or start it yourself) and its own small settings file; nothing else on this computer is changed unless you agree.</footer>\n</main>\n<script>{SCRIPT}</script>\n</body>\n</html>\n",
         escape(crate::DISPLAY_VERSION)
     ));
     h

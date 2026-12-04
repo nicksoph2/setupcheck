@@ -39,6 +39,10 @@ pub struct FakeSystem {
     pub made_dirs: RefCell<Vec<String>>,
     /// Visible commands run inside a folder: (folder, command).
     pub ran_visible_in: RefCell<Vec<(String, String)>>,
+    /// Programs run attached to the terminal: (folder, settings and command).
+    pub attached: RefCell<Vec<(String, String)>>,
+    /// The exit code each attached run gives; `None` means it cannot start.
+    pub attached_code: Option<i32>,
 }
 
 pub fn ok(stdout: &str) -> CmdOutput {
@@ -93,6 +97,8 @@ impl FakeSystem {
             written: RefCell::new(HashMap::new()),
             made_dirs: RefCell::new(Vec::new()),
             ran_visible_in: RefCell::new(Vec::new()),
+            attached: RefCell::new(Vec::new()),
+            attached_code: None,
         }
     }
 
@@ -205,6 +211,21 @@ impl System for FakeSystem {
             .insert(path.to_string(), contents.to_string());
         true
     }
+    fn run_attached(
+        &self,
+        dir: &Path,
+        program: &str,
+        args: &[&str],
+        env: &[(String, String)],
+    ) -> Option<i32> {
+        let mut words: Vec<String> = env.iter().map(|(k, v)| format!("{k}={v}")).collect();
+        words.push(program.to_string());
+        words.extend(args.iter().map(|a| a.to_string()));
+        self.attached
+            .borrow_mut()
+            .push((dir.to_string_lossy().to_string(), words.join(" ")));
+        self.attached_code
+    }
     fn run_visible_in(
         &self,
         dir: &Path,
@@ -254,6 +275,17 @@ impl System for FakeSystem {
     fn ask_yes_no(&self, question: &str) -> bool {
         self.questions.borrow_mut().push(question.to_string());
         self.answers.borrow_mut().pop_front().unwrap_or(false)
+    }
+    fn ask_start(&self, question: &str) -> bool {
+        self.questions.borrow_mut().push(question.to_string());
+        // No answer left counts as the end of input: no.
+        match self.text_answers.borrow_mut().pop_front() {
+            Some(a) => {
+                let a = a.trim().to_lowercase();
+                a.is_empty() || a == "y" || a == "yes"
+            }
+            None => false,
+        }
     }
     fn ask_text(&self, question: &str, default: &str) -> String {
         self.questions.borrow_mut().push(question.to_string());
@@ -366,6 +398,71 @@ pub fn healthy(os: OsKind) -> FakeSystem {
                 );
             s.files
                 .insert(crate::platform::VSWHERE.into(), String::new());
+        }
+        OsKind::Other => {}
+    }
+    s
+}
+
+/// A completely fresh computer of each kind: nothing installed (no Git, no gh, no
+/// Rust, no compiler tools, no Homebrew), not signed in, no Git name. Fresh Windows 11
+/// has winget; a fresh Ubuntu desktop has wget but not curl.
+pub fn fresh(os: OsKind) -> FakeSystem {
+    let mut s = FakeSystem::new(os);
+    s.reachable.insert("github.com".into());
+    s.reachable.insert("index.crates.io".into());
+    match os {
+        OsKind::Linux => {
+            s.files.insert(
+                "/etc/os-release".into(),
+                "PRETTY_NAME=\"Ubuntu 24.04.5 LTS\"\nID=ubuntu\nID_LIKE=debian\n".into(),
+            );
+            s.files.insert(
+                "/proc/meminfo".into(),
+                "MemTotal:       16384000 kB\n".into(),
+            );
+            s.env.insert("HOME".into(), "/home/sam".into());
+            s.env.insert("PATH".into(), "/usr/bin:/bin".into());
+            s.files.insert("/usr/bin/wget".into(), String::new());
+            s.files.insert("/usr/bin/apt-get".into(), String::new());
+            s.dir("/home/sam", true);
+            s.cmd(
+                "df -Pk /home/sam",
+                ok("Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/sda1 500000000 100000000 400000000 20% /\n"),
+            )
+            .cmd("apt-get --version", ok("apt 2.7.14 (amd64)\n"));
+        }
+        OsKind::Macos => {
+            s.arch = "aarch64".into();
+            s.env.insert("HOME".into(), "/Users/sam".into());
+            s.env
+                .insert("PATH".into(), "/usr/bin:/bin:/usr/sbin:/sbin".into());
+            s.files.insert("/usr/bin/curl".into(), String::new());
+            s.dir("/Users/sam", true);
+            s.cmd("sw_vers -productVersion", ok("15.2\n"))
+                .cmd("sysctl -n hw.memsize", ok("17179869184\n"))
+                .cmd(
+                    "df -Pk /Users/sam",
+                    ok("Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/disk3s1 500000000 100000000 400000000 20% /\n"),
+                )
+                .cmd("xcode-select -p", fail("unable to get active developer directory"))
+                .cmd("git --version", fail("xcrun: error: invalid active developer path"));
+        }
+        OsKind::Windows => {
+            s.env.insert("USERPROFILE".into(), "C:\\Users\\sam".into());
+            s.env
+                .insert("APPDATA".into(), "C:\\Users\\sam\\AppData\\Roaming".into());
+            s.dir("C:\\Users\\sam", true);
+            s.cmd("cmd /C ver", ok("\r\nMicrosoft Windows [Version 10.0.26100.2605]\r\n"))
+                .cmd(
+                    "powershell -NoProfile -NonInteractive -Command (Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory",
+                    ok("17179869184\r\n"),
+                )
+                .cmd(
+                    "powershell -NoProfile -NonInteractive -Command (Get-PSDrive -Name C).Free",
+                    ok("400000000000\r\n"),
+                )
+                .cmd("winget --version", ok("v1.9.25200\r\n"));
         }
         OsKind::Other => {}
     }

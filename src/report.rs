@@ -69,6 +69,10 @@ pub struct Fix {
     pub do_it_yourself: Option<String>,
     /// A web page with more help.
     pub link: Option<String>,
+    /// A command that works only once Rust's installer (rustup) is there. The "get
+    /// ready" script uses it after its step that installs rustup.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub then_install: Option<InstallCommand>,
 }
 
 impl Fix {
@@ -207,9 +211,21 @@ pub struct Report {
     /// The app's build command, in its folder, once the folder is known (used by
     /// the "get ready" script after it downloads the code).
     pub build_command: Option<InstallCommand>,
+    /// How the "get ready" script starts the app after a build that worked: the
+    /// app's folder and its start commands. `None` when the start steps are only
+    /// shown (for example when one keeps running and needs a window of its own).
+    pub app_start: Option<AppStart>,
     /// The "get ready" script for this computer, when the results were saved.
     pub script: Option<ScriptInfo>,
     pub groups: Vec<Group>,
+}
+
+/// Starting the app after a build that worked.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct AppStart {
+    /// The app's own folder; the commands run there.
+    pub folder: String,
+    pub commands: Vec<crate::appbuild::StartCommand>,
 }
 
 /// The "get ready" script, as shown on the page and in the terminal.
@@ -275,7 +291,7 @@ pub fn order_key(id: &str) -> u32 {
         "git-name" | "git-email" => 4,
         "gh" => 5,
         "gh-signed-in" => 6,
-        "rustup" => 7,
+        "curl" | "rustup" => 7,
         "rustc" | "cargo" => 8,
         "rust-pinned" => 9,
         _ if id.starts_with("rust-") => 10,

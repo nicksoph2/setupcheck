@@ -35,8 +35,9 @@ and it deals with one app at a time.
 
 The simplest way to use it: start setupcheck with nothing after its name (for
 example by double-clicking it). It shows the apps it knows, asks which one, asks
-which folder the app's code should go in, checks this computer, and offers to do
-each thing that is missing, one at a time, asking you first each time.
+which folder the app's code should go in, and checks this computer. If something
+is missing, it lists the steps that get this computer ready and asks once: press
+Enter to do them now, in the same window, or type no to stop there.
 
 Other ways to start it, by typing in a terminal window:
   setupcheck <app file>             check against an app file on this computer,
@@ -47,8 +48,9 @@ Other ways to start it, by typing in a terminal window:
                                     raw.githubusercontent.com
 
 Words you can add after those (for people who want them, and for AI assistants):
-  --fix                       go straight to offering each item, one at a time
-  --check-only                accepted, but changes nothing: setupcheck only checks unless --fix is given
+  --fix                       offer each item one at a time instead (asking each time)
+  --check-only                only check and save the results and the page; never
+                              offer to do anything (wins over --fix)
   --source-folder <folder>    the folder the app's code goes in, without asking
   --no-open                   do not open the results page in the web browser
   --out <folder>              where to save the results
@@ -56,10 +58,10 @@ Words you can add after those (for people who want them, and for AI assistants):
   --help                      show this message
   --version                   show which version of setupcheck this is
 
-A check saves only its results (including a \"get ready\" script, which does nothing
-until you start it yourself) and its own small settings file (which remembers the
-folder you chose for the app's code). Nothing else on this computer is changed
-unless you answer yes for that item.";
+A check saves only its results (including the \"get ready\" script) and its own
+small settings file (which remembers the folder you chose for the app's code).
+Nothing else on this computer is changed unless you agree to the steps, or answer
+yes for an item with --fix.";
 
 pub fn parse_args(args: &[String]) -> Result<Args, String> {
     let mut a = Args::default();
@@ -611,7 +613,8 @@ fn attach_script(report: &mut Report, out: &Path) {
     report.script = Some(info);
 }
 
-fn save_and_show(report: &mut Report, out: &Path, html_path: &Path, json_path: &Path) -> bool {
+/// Save the results (and the script) without printing them.
+fn save_quietly(report: &mut Report, out: &Path, html_path: &Path, json_path: &Path) -> bool {
     attach_script(report, out);
     let report = &*report;
     let html_ok = std::fs::write(html_path, html::render(report)).is_ok();
@@ -623,6 +626,14 @@ fn save_and_show(report: &mut Report, out: &Path, html_path: &Path, json_path: &
         );
         return false;
     }
+    true
+}
+
+fn save_and_show(report: &mut Report, out: &Path, html_path: &Path, json_path: &Path) -> bool {
+    if !save_quietly(report, out, html_path, json_path) {
+        return false;
+    }
+    let report = &*report;
     print!("{}", terminal::render(report));
     println!();
     println!(
@@ -712,7 +723,7 @@ pub fn run_loaded(sys: &dyn System, args: &Args, text: &str, mut source: AppFile
     let mut report = run_checks(sys, &app, &opts);
     let mut fixed = false;
 
-    if args.fix {
+    if args.fix && !args.check_only {
         print!("{}", terminal::render(&report));
         println!();
         report = fix_flow(
@@ -732,24 +743,199 @@ pub fn run_loaded(sys: &dyn System, args: &Args, text: &str, mut source: AppFile
     if fixed {
         println!("A record of what was installed: {}", shown(&log_path));
     }
-    let mut opened = false;
-    if !args.no_open {
-        if let Some((program, browser_args)) =
-            crate::platform::browser_command(sys.os(), &shown(&html_path))
-        {
-            let a: Vec<&str> = browser_args.iter().map(|s| s.as_str()).collect();
-            // Explorer on Windows reports failure even when it opened the page.
-            opened = sys
-                .run(program, &a)
-                .is_some_and(|o| o.success || sys.os() == crate::system::OsKind::Windows);
+    let started_by_script = sys.env(crate::script::STARTED_BY_CHECKER).as_deref() == Some("1");
+    let page = shown(&html_path);
+    let last_line: String;
+    let mut ready = report.ready;
+    let offer = !args.check_only && !args.fix && !started_by_script && sys.is_terminal();
+    match offer.then(|| script_to_offer(sys, &report)).flatten() {
+        Some((path, name, folder, start_command)) => {
+            let ran = get_ready_now(
+                sys,
+                &report,
+                &path,
+                &out,
+                args.no_open,
+                warning.as_deref(),
+                &mut trust,
+            );
+            match ran {
+                None => {
+                    sys.say("Nothing was changed.");
+                    sys.say(&start_later_words(sys.os(), &name, &folder, &start_command));
+                    let opened = open_page(sys, args, &html_path);
+                    last_line = what_next(&report, opened, &page);
+                }
+                Some(code) => {
+                    let mut rechecked = None;
+                    sys.say("");
+                    match code {
+                        Some(0) => {
+                            sys.say(&format!("All the steps worked, and the last check found nothing missing for {}.", report.app.name));
+                            ready = true;
+                        }
+                        Some(1) => {
+                            sys.say("The steps are done, but the last check found things that are still needed (for example a build you left for later). The results page lists them.");
+                            ready = false;
+                        }
+                        other => {
+                            sys.say(match other {
+                                Some(3) => "A step did not work, so the steps stopped there. The lines above say what went wrong.",
+                                None => "The get-ready steps could not be started.",
+                                _ => "The steps stopped before the end.",
+                            });
+                            sys.say("setupcheck is checking this computer again, to see what is still missing...");
+                            let mut again = run_checks(sys, &app, &opts);
+                            if !save_quietly(&mut again, &out, &html_path, &json_path) {
+                                return 2;
+                            }
+                            sys.say(&again.headline);
+                            ready = again.ready;
+                            rechecked = Some(again);
+                        }
+                    }
+                    // After the script's own last check, that check has opened its
+                    // page already (one page in a run); otherwise open it now.
+                    last_line = match &rechecked {
+                        Some(r) => {
+                            let opened = open_page(sys, args, &html_path);
+                            what_next(r, opened, &page)
+                        }
+                        None => after_steps_line(!args.no_open, &page),
+                    };
+                }
+            }
+        }
+        None => {
+            let opened = open_page(sys, args, &html_path);
+            last_line = what_next(&report, opened, &page);
         }
     }
-    sys.say("");
-    sys.say(&what_next(&report, opened, &shown(&html_path)));
-    if report.ready {
+    // The script's own last check leaves the window's last line to setupcheck.
+    if !started_by_script {
+        sys.say("");
+        sys.say(&last_line);
+    }
+    if ready {
         0
     } else {
         1
+    }
+}
+
+/// The fixed setting that passes `--no-open` on to the check the "get ready" script
+/// runs at its end, when setupcheck itself started the script.
+const NO_OPEN: &str = "SETUPCHECK_NO_OPEN";
+
+/// Open the results page in the web browser, unless `--no-open`. True if it opened.
+fn open_page(sys: &dyn System, args: &Args, html_path: &Path) -> bool {
+    // The setupcheck that started the "get ready" script was told not to open pages.
+    if args.no_open || sys.env(NO_OPEN).as_deref() == Some("1") {
+        return false;
+    }
+    let Some((program, browser_args)) =
+        crate::platform::browser_command(sys.os(), &shown(html_path))
+    else {
+        return false;
+    };
+    let a: Vec<&str> = browser_args.iter().map(|s| s.as_str()).collect();
+    // Explorer on Windows reports failure even when it opened the page.
+    sys.run(program, &a)
+        .is_some_and(|o| o.success || sys.os() == crate::system::OsKind::Windows)
+}
+
+/// The script that can be offered: (path, file name, folder, command to start it).
+fn script_to_offer(sys: &dyn System, report: &Report) -> Option<(String, String, String, String)> {
+    let sc = report.script.as_ref()?;
+    if sc.status != "script" || sc.steps.is_empty() {
+        return None;
+    }
+    let path = sc.file_path.clone()?;
+    // cmd.exe would read %...% in the path as a setting even inside quotes.
+    if sys.os() == crate::system::OsKind::Windows && path.contains('%') {
+        return None;
+    }
+    let name = sc.file_name.clone().unwrap_or_default();
+    let folder = crate::platform::parent_of(sys.os(), &path).unwrap_or_default();
+    Some((
+        path,
+        name,
+        folder,
+        sc.start_command.clone().unwrap_or_default(),
+    ))
+}
+
+/// The words shown before the one start question, from the same plan as the script.
+fn offer_lines(report: &Report) -> Vec<String> {
+    let os = report.computer.system;
+    let plan = crate::script::plan(report);
+    let mut v = vec![
+        String::new(),
+        format!(
+            "This computer is not ready for {} yet. setupcheck can get it ready now, in this window.",
+            report.app.name
+        ),
+    ];
+    v.extend(crate::script::step_list_lines(&plan, os));
+    v
+}
+
+/// Offer the get-ready steps and, on Enter, run the script in this window.
+/// `None` when the person said no; otherwise the script's exit code (`None` inside
+/// when it could not be started).
+fn get_ready_now(
+    sys: &dyn System,
+    report: &Report,
+    path: &str,
+    out: &Path,
+    no_open: bool,
+    warning: Option<&str>,
+    trust: &mut dyn FnMut(&str) -> bool,
+) -> Option<Option<i32>> {
+    // The trust question for an app file from elsewhere comes first.
+    if let Some(w) = warning {
+        if !trust(w) {
+            return None;
+        }
+    }
+    for line in offer_lines(report) {
+        sys.say(&line);
+    }
+    let key = enter_key(sys.os());
+    if !sys.ask_start(&format!(
+        "Press {key} to start, or type no and press {key} to stop here"
+    )) {
+        return None;
+    }
+    sys.say("");
+    sys.say("Starting. Each step is shown as it goes.");
+    let (program, args) = crate::script::checker_start(sys.os(), path);
+    let a: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
+    let dir = std::fs::canonicalize(out).unwrap_or_else(|_| out.to_path_buf());
+    let mut env = vec![(
+        crate::script::STARTED_BY_CHECKER.to_string(),
+        "1".to_string(),
+    )];
+    if no_open {
+        env.push((NO_OPEN.to_string(), "1".to_string()));
+    }
+    Some(sys.run_attached(&dir, program, &a, &env))
+}
+
+fn start_later_words(os: crate::system::OsKind, name: &str, folder: &str, cmd: &str) -> String {
+    match os {
+        crate::system::OsKind::Windows => format!("You can start the same steps later: open the folder {folder} in File Explorer and double-click the file \"{name}\"."),
+        crate::system::OsKind::Macos => format!("You can start the same steps later: open the folder {folder} in Finder and double-click the file \"{name}\"."),
+        _ => format!("You can start the same steps later: open a terminal window, paste this command and press Enter: {cmd}"),
+    }
+}
+
+/// The last line after the get-ready steps have run.
+fn after_steps_line(opened: bool, page: &str) -> String {
+    if opened {
+        "What to do next: the results page from the last check has opened in your web browser. If it lists anything still to do, the top of the page says what.".into()
+    } else {
+        format!("What to do next: open the results page from the last check in your web browser. If it lists anything still to do, the top of the page says what. The page is the file {page}")
     }
 }
 
@@ -1470,11 +1656,18 @@ mod tests {
     }
 
     #[test]
-    fn without_fix_nothing_is_ever_offered_or_run() {
+    fn check_only_or_no_terminal_never_offers_or_runs_anything() {
         for (os, terminal, extra) in [
-            (crate::system::OsKind::Linux, true, vec![]),
+            (crate::system::OsKind::Linux, true, vec!["--check-only"]),
+            (
+                crate::system::OsKind::Linux,
+                true,
+                vec!["--fix", "--check-only"],
+            ),
             (crate::system::OsKind::Windows, true, vec!["--check-only"]),
+            (crate::system::OsKind::Macos, true, vec!["--check-only"]),
             (crate::system::OsKind::Macos, false, vec![]),
+            (crate::system::OsKind::Windows, false, vec![]),
         ] {
             let dir = temp("never-offer");
             let mut s = crate::fake::healthy(os);
@@ -1502,12 +1695,221 @@ mod tests {
                 s.questions.borrow()
             );
             assert!(s.ran_visible.borrow().is_empty());
+            assert!(s.attached.borrow().is_empty());
             assert!(!dir.join("demo-install-log.txt").exists());
             std::fs::remove_dir_all(&dir).unwrap();
         }
-        // --check-only is still accepted, and changes nothing, even with --fix.
-        assert!(p(&["--check-only"]).is_ok());
-        assert!(p(&["--fix", "--check-only"]).unwrap().fix);
+        // --check-only wins over --fix: nothing is offered (checked above).
+        assert!(p(&["--fix", "--check-only"]).unwrap().check_only);
+    }
+
+    /// A computer missing one tool, started by a person in a terminal, with the
+    /// browser able to open the page. Returns the system and the results folder.
+    fn offer_setup(
+        os: crate::system::OsKind,
+        tag: &str,
+    ) -> (crate::fake::FakeSystem, PathBuf, Args) {
+        let dir = temp(tag);
+        let mut s = crate::fake::healthy(os);
+        s.terminal = true;
+        s.commands.remove("trunk --version");
+        for b in ["xdg-open ", "open ", "explorer "] {
+            s.prefix_commands.push((b.into(), crate::fake::ok("")));
+        }
+        let folder = if os == crate::system::OsKind::Windows {
+            "C:\\Users\\sam\\Projects"
+        } else {
+            "/home/sam/Projects"
+        };
+        let args = parse_args(&[
+            "--out".into(),
+            dir.display().to_string(),
+            "--source-folder".into(),
+            folder.into(),
+        ])
+        .unwrap();
+        (s, dir, args)
+    }
+
+    fn pages_opened(s: &crate::fake::FakeSystem) -> usize {
+        s.ran
+            .borrow()
+            .iter()
+            .filter(|c| c.contains("demo-setup-check.html"))
+            .count()
+    }
+
+    #[test]
+    fn enter_runs_the_one_script_with_the_signal_and_opens_the_final_page_once() {
+        use crate::system::OsKind;
+        for os in [OsKind::Linux, OsKind::Macos, OsKind::Windows] {
+            let (mut s, dir, args) = offer_setup(os, "offer-yes");
+            s.attached_code = Some(0);
+            s.text_answers.borrow_mut().push_back(String::new()); // Enter
+            let code = run_loaded(&s, &args, crate::appfile::SAMPLE, local_source());
+            assert_eq!(code, 0, "{os:?}");
+            let v = json_of(&dir);
+            let script = v["script"]["file_path"].as_str().unwrap().to_string();
+            let folder = shown(&dir);
+            let want = match os {
+                OsKind::Windows => {
+                    format!("SETUPCHECK_STARTED_BY_CHECKER=1 cmd /D /C call {script}")
+                }
+                _ => format!("SETUPCHECK_STARTED_BY_CHECKER=1 bash {script}"),
+            };
+            assert_eq!(s.attached.borrow().as_slice(), [(folder, want)], "{os:?}");
+            assert!(s.ran_visible.borrow().is_empty());
+            assert!(s.ran_visible_in.borrow().is_empty());
+            // One question, asked once; the offer lists the steps as the script does.
+            let key = if os == OsKind::Macos {
+                "Return"
+            } else {
+                "Enter"
+            };
+            assert_eq!(
+                s.questions.borrow().as_slice(),
+                [format!(
+                    "Press {key} to start, or type no and press {key} to stop here"
+                )]
+            );
+            let said = s.said.borrow().clone();
+            assert!(said.contains(&"This computer is not ready for Demo yet. setupcheck can get it ready now, in this window.".to_string()));
+            let script_text = std::fs::read_to_string(&script).unwrap();
+            let first = said
+                .iter()
+                .position(|l| l.starts_with("It will do these"))
+                .unwrap();
+            for line in said[first..].iter().take_while(|l| !l.is_empty()) {
+                let q = if os == OsKind::Windows {
+                    crate::script::ps_quote(line).unwrap()
+                } else {
+                    crate::script::bash_quote(line).unwrap()
+                };
+                assert!(script_text.contains(&q), "{os:?}: {line}");
+            }
+            // The script's own last check opens the page; setupcheck opens none.
+            assert_eq!(pages_opened(&s), 0, "{os:?}");
+            assert_eq!(
+                said.last().unwrap(),
+                "What to do next: the results page from the last check has opened in your web browser. If it lists anything still to do, the top of the page says what."
+            );
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
+    }
+
+    #[test]
+    fn no_open_is_passed_on_to_the_scripts_last_check() {
+        let (mut s, dir, mut args) = offer_setup(crate::system::OsKind::Linux, "offer-noopen");
+        args.no_open = true;
+        s.attached_code = Some(1);
+        s.text_answers.borrow_mut().push_back(String::new());
+        run_loaded(&s, &args, crate::appfile::SAMPLE, local_source());
+        assert!(s.attached.borrow()[0]
+            .1
+            .starts_with("SETUPCHECK_STARTED_BY_CHECKER=1 SETUPCHECK_NO_OPEN=1 bash "));
+        assert_eq!(pages_opened(&s), 0);
+        // And the check started by the script honours it.
+        let (mut inner, dir2, mut a2) = offer_setup(crate::system::OsKind::Linux, "inner-noopen");
+        inner.env.insert(NO_OPEN.into(), "1".into());
+        a2.check_only = true;
+        run_loaded(&inner, &a2, crate::appfile::SAMPLE, local_source());
+        assert_eq!(pages_opened(&inner), 0);
+        std::fs::remove_dir_all(&dir).unwrap();
+        std::fs::remove_dir_all(&dir2).unwrap();
+    }
+
+    #[test]
+    fn no_runs_nothing_and_says_how_to_start_later() {
+        use crate::system::OsKind;
+        for os in [OsKind::Linux, OsKind::Macos, OsKind::Windows] {
+            let (s, dir, args) = offer_setup(os, "offer-no");
+            s.text_answers.borrow_mut().push_back("no".into());
+            run_loaded(&s, &args, crate::appfile::SAMPLE, local_source());
+            assert!(s.attached.borrow().is_empty(), "{os:?}");
+            assert!(s.ran_visible.borrow().is_empty());
+            let said = s.said.borrow();
+            assert!(said.contains(&"Nothing was changed.".to_string()));
+            let v = json_of(&dir);
+            let name = v["script"]["file_name"].as_str().unwrap();
+            let later = said
+                .iter()
+                .find(|l| l.starts_with("You can start the same steps later"))
+                .unwrap();
+            match os {
+                OsKind::Linux => assert!(later.contains("bash "), "{later}"),
+                OsKind::Macos => assert!(
+                    later.contains("in Finder and double-click the file") && later.contains(name)
+                ),
+                _ => assert!(
+                    later.contains("in File Explorer and double-click the file")
+                        && later.contains(name)
+                ),
+            }
+            assert_eq!(pages_opened(&s), 1);
+            // The end of input is a no too.
+            let (s2, dir2, args2) = offer_setup(os, "offer-eof");
+            run_loaded(&s2, &args2, crate::appfile::SAMPLE, local_source());
+            assert!(s2.attached.borrow().is_empty());
+            std::fs::remove_dir_all(&dir).unwrap();
+            std::fs::remove_dir_all(&dir2).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_failed_step_is_checked_again_and_one_page_opens() {
+        let (mut s, dir, args) = offer_setup(crate::system::OsKind::Linux, "offer-fail");
+        s.attached_code = Some(3);
+        s.text_answers.borrow_mut().push_back("yes".into());
+        run_loaded(&s, &args, crate::appfile::SAMPLE, local_source());
+        assert_eq!(s.attached.borrow().len(), 1);
+        let said = s.said.borrow();
+        assert!(said.iter().any(|l| l == "A step did not work, so the steps stopped there. The lines above say what went wrong."));
+        assert!(said
+            .iter()
+            .any(|l| l.starts_with("setupcheck is checking this computer again")));
+        assert_eq!(pages_opened(&s), 1);
+        assert_eq!(
+            said.last().unwrap(),
+            "What to do next: the results page has opened in your web browser. Do what the top of that page says."
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_check_started_by_the_script_asks_nothing_and_leaves_the_last_line() {
+        let (mut s, dir, mut args) = offer_setup(crate::system::OsKind::Linux, "offer-inner");
+        s.env
+            .insert(crate::script::STARTED_BY_CHECKER.into(), "1".into());
+        args.check_only = true;
+        args.no_open = true;
+        let said_before = s.said.borrow().len();
+        run_loaded(&s, &args, crate::appfile::SAMPLE, local_source());
+        assert!(s.questions.borrow().is_empty());
+        assert!(s.attached.borrow().is_empty());
+        assert_eq!(pages_opened(&s), 0);
+        assert!(!s.said.borrow()[said_before..]
+            .iter()
+            .any(|l| l.starts_with("What to do next")));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn an_app_file_from_elsewhere_is_trusted_first() {
+        let (s, dir, args) = offer_setup(crate::system::OsKind::Linux, "offer-trust");
+        s.answer(false); // does not trust the app file
+        let source = AppFileSource {
+            kind: SourceKind::Link,
+            location: "https://raw.githubusercontent.com/someone/else/main/demo.toml".into(),
+            warning: None,
+        };
+        run_loaded(&s, &args, crate::appfile::SAMPLE, source);
+        assert!(s.attached.borrow().is_empty());
+        assert!(s.questions.borrow().iter().all(|q| !q.contains("to start")));
+        assert!(s
+            .said
+            .borrow()
+            .contains(&"Nothing was changed.".to_string()));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

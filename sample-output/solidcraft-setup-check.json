@@ -1,7 +1,7 @@
 {
   "results_format": 1,
   "checker_version": "0.0.1-alpha",
-  "checked_at": "2026-12-04T14:19:18Z",
+  "checked_at": "2026-12-04T14:53:50Z",
   "ready": false,
   "headline": "1 thing to fix",
   "counts": {
@@ -111,6 +111,24 @@
     "what_happens": "It downloads the app's Rust packages and builds the app on this computer. A first build can take a long time: from about 5 minutes to more than an hour, depending on the app and the computer. The computer may be busy and its fan loud. Many lines starting with \"Compiling\" scroll past. Lines starting with \"warning\" are normal. It asks no questions.",
     "how_to_tell": "It has worked when the last line starts with \"Finished\" and no line starts with \"error\".",
     "env": []
+  },
+  "app_start": {
+    "folder": "/tmp/setupcheck-sample-src/solidcraft",
+    "commands": [
+      {
+        "program": "cargo",
+        "args": [
+          "run",
+          "--release",
+          "-p",
+          "solidcraft",
+          "--",
+          "--sample"
+        ],
+        "env": [],
+        "text": "cargo run --release -p solidcraft -- --sample"
+      }
+    ]
   },
   "script": {
     "status": "script",

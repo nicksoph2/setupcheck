@@ -5,8 +5,12 @@
 //! one install-command builder (system installers, Rust's installer, cargo
 //! install, the fork-and-download and the app's build as a `RunnableCargo`), plus
 //! three things done with the person: starting the GitHub sign-in, typing their
-//! Git name and email, and the separate yes/no before the build. Steps that are
-//! only shown to a person (starting the app, its tests) are never part of it.
+//! Git name and email, and the separate yes/no before the build. The app's test
+//! steps are never part of it. Its start steps are, in one place only: after a
+//! build that worked in this run, after the last check, it asks once "Start <App>
+//! now?" and on yes runs them in order (`appbuild::start_commands`, which gives
+//! none when a start step keeps running). The two official installers (Homebrew's
+//! and Rust's) are written as their fixed commands.
 //!
 //! Every value in the script is quoted for its language: single quotes in bash
 //! (macOS `.command`, Linux `.sh`) and in PowerShell (Windows `.cmd`, which starts
@@ -55,15 +59,18 @@ fn how_long(installer: Installer) -> &'static str {
         Installer::Apt | Installer::Dnf | Installer::Pacman => "about 1 to 10 minutes",
         Installer::GhFork => "from under a minute to several minutes",
         Installer::CargoBuild => "from about 5 minutes to more than an hour",
+        Installer::HomebrewOfficial => "about 5 to 20 minutes",
+        Installer::RustupOfficial => "about 2 to 10 minutes",
     }
 }
 
 fn asks(cmd: &InstallCommand) -> String {
     if cmd.asks_for_password {
-        return "Your computer's own password (nothing shows on the screen while you type it; that is normal), and \"Do you want to continue?\": type Y and press Enter.".into();
+        return "Your computer's own password (nothing shows on the screen while you type it; that is normal).".into();
     }
     match cmd.installer {
-        Installer::Winget => "Windows may ask \"Do you want to allow this app to make changes to your device?\": click Yes. The first time, winget may ask you to agree to its terms: type Y and press Enter.".into(),
+        Installer::Winget => "Windows may ask \"Do you want to allow this app to make changes to your device?\": click Yes. The first time, winget may ask whether you agree to the terms of its source: read them and answer yourself (setupcheck never agrees for you).".into(),
+        Installer::HomebrewOfficial => "It asks you to press Return to go on, and for the password you use to log in to this Mac (nothing shows on the screen while you type it; that is normal).".into(),
         Installer::XcodeSelect => "A window asks whether to install the tools: click Install, then Agree.".into(),
         _ => "Nothing.".into(),
     }
@@ -136,6 +143,56 @@ pub fn plan(report: &Report) -> Plan {
                     ),
                     action: Action::WaitForXcode(cmd.clone()),
                 },
+                Installer::HomebrewOfficial => PlannedStep {
+                    info: base(
+                        "installing Homebrew, the installer many Mac tools come through, from Homebrew's own website".into(),
+                        shown,
+                        how_long(cmd.installer),
+                        asks(cmd),
+                    ),
+                    action: Action::Run(cmd.clone()),
+                },
+                Installer::RustupOfficial => PlannedStep {
+                    info: base(
+                        "installing Rust with Rust's own installer".into(),
+                        shown,
+                        how_long(cmd.installer),
+                        asks(cmd),
+                    ),
+                    action: Action::Run(cmd.clone()),
+                },
+                Installer::Apt | Installer::Dnf | Installer::Pacman => {
+                    // The person agreed once: refresh apt's list before its first
+                    // install, and install without asking again.
+                    if cmd.installer == Installer::Apt
+                        && !p.steps.iter().any(|s| s.info.item_id == "apt-update")
+                    {
+                        let u = crate::install::apt_update();
+                        p.steps.push(PlannedStep {
+                            info: ScriptStepInfo {
+                                number: 0,
+                                item_id: "apt-update".into(),
+                                title: "refreshing the list of programs this computer can install".into(),
+                                what: "Your system keeps a list of the programs it can install. This fetches the newest one.".into(),
+                                why: "With an old list, installing can fail because a package cannot be found.".into(),
+                                how_long: "about a minute".into(),
+                                asks: asks(&u),
+                                command: u.text.clone(),
+                            },
+                            action: Action::Run(u),
+                        });
+                    }
+                    let c = crate::install::for_script(cmd);
+                    PlannedStep {
+                        info: base(
+                            format!("installing {}", item.name),
+                            c.text.clone(),
+                            how_long(c.installer),
+                            asks(&c),
+                        ),
+                        action: Action::Run(c),
+                    }
+                }
                 _ => PlannedStep {
                     info: base(
                         format!("installing {}", item.name),
@@ -147,25 +204,22 @@ pub fn plan(report: &Report) -> Plan {
                 },
             };
             p.steps.push(step);
-        } else if (item.id == "rustc" || item.id == "cargo")
-            && p.steps.iter().any(|s| s.info.item_id == "rustup")
-        {
-            // Rust's installer comes earlier in this script; then Rust itself is installed.
-            if let Ok(cmd) =
-                crate::install::build(&crate::install::Need::DefaultStableRust, os, family)
-            {
-                if !seen.contains(&cmd.text) {
-                    seen.push(cmd.text.clone());
-                    p.steps.push(PlannedStep {
-                        info: base(
-                            "installing Rust (its compiler and build tool)".into(),
-                            cmd.text.clone(),
-                            how_long(cmd.installer),
-                            asks(&cmd),
-                        ),
-                        action: Action::Run(cmd),
-                    });
-                }
+        } else if let (Some(cmd), true) = (
+            &fix.then_install,
+            p.steps.iter().any(|s| s.info.item_id == "rustup"),
+        ) {
+            // Rust's installer comes earlier in this script; then this can be done.
+            if !seen.contains(&cmd.text) {
+                seen.push(cmd.text.clone());
+                let title = if item.id == "rustc" || item.id == "cargo" {
+                    "setting up Rust's compiler and build tool".to_string()
+                } else {
+                    format!("installing {}", item.name)
+                };
+                p.steps.push(PlannedStep {
+                    info: base(title, cmd.text.clone(), how_long(cmd.installer), asks(cmd)),
+                    action: Action::Run(cmd.clone()),
+                });
             }
         } else if item.id == "source-code"
             && p.steps.iter().any(|s| matches!(s.action, Action::SignIn))
@@ -258,6 +312,14 @@ pub fn plan(report: &Report) -> Plan {
     }
     if let Some(b) = build {
         p.steps.push(b);
+    }
+    // Homebrew's own installer also installs Apple's command line tools.
+    if p.steps
+        .iter()
+        .any(|s| matches!(&s.action, Action::Run(c) if c.installer == Installer::HomebrewOfficial))
+    {
+        p.steps
+            .retain(|s| !matches!(s.action, Action::WaitForXcode(_)));
     }
     for (k, s) in p.steps.iter_mut().enumerate() {
         s.info.number = k + 1;
@@ -363,6 +425,55 @@ fn rerun_words(report: &Report) -> Vec<String> {
     w
 }
 
+/// The fixed setting the checker gives the script when it starts the script itself,
+/// after the person has agreed in the checker's window. It means: do not ask the
+/// start question again, and leave the window's last line to the checker.
+pub const STARTED_BY_CHECKER: &str = "SETUPCHECK_STARTED_BY_CHECKER";
+
+/// The numbered list of steps, what the script cannot do, and what is normal:
+/// the same lines in the script and in the checker's own window.
+pub fn step_list_lines(plan: &Plan, os: OsKind) -> Vec<String> {
+    let mut v = vec![format!(
+        "It will do these {} steps, in this order:",
+        plan.steps.len()
+    )];
+    for st in &plan.steps {
+        v.push(format!("  {}. {}", st.info.number, capital(&st.info.title)));
+    }
+    if !plan.not_done.is_empty() {
+        v.push("It cannot do these; do them by hand (the results page explains how):".into());
+        for n in &plan.not_done {
+            v.push(format!("  - {n}"));
+        }
+    }
+    v.push(if os == OsKind::Windows {
+        "Some steps make Windows ask \"Do you want to allow this app to make changes to your device?\": click Yes.".into()
+    } else {
+        "Some steps ask for your computer's own password. Nothing shows on the screen while you type it; that is normal. Type it and press Enter.".into()
+    });
+    if plan
+        .steps
+        .iter()
+        .any(|s| matches!(&s.action, Action::Run(c) if c.installer == Installer::HomebrewOfficial))
+    {
+        v.push("Installing Homebrew asks you to press Return to go on, and for the password you use to log in to this Mac. If Apple's command line tools are missing, it installs them too, which can take several minutes. On a Mac with an Apple chip, the script also adds one line to your own settings file for terminal windows, so that new windows can find the programs Homebrew installs.".into());
+    }
+    v.push("Some steps take a long time and print many lines. That is normal.".into());
+    v
+}
+
+/// How the checker starts the script in its own window, with the terminal attached:
+/// `cmd /D /C call <file>` for the Windows `.cmd`, `bash <file>` for the others.
+pub fn checker_start(os: OsKind, path: &str) -> (&'static str, Vec<String>) {
+    match os {
+        OsKind::Windows => (
+            "cmd",
+            vec!["/D".into(), "/C".into(), "call".into(), path.to_string()],
+        ),
+        _ => ("bash", vec![path.to_string()]),
+    }
+}
+
 /// Write the script for this system. `Err` when a value cannot be made safe.
 pub fn render(report: &Report, plan: &Plan, os: OsKind) -> Result<String, String> {
     match os {
@@ -390,6 +501,9 @@ fn render_bash(report: &Report, plan: &Plan, os: OsKind) -> Result<String, Strin
     s.push_str(
         "# It runs only commands that setupcheck made itself. Its log is kept beside it.\n\n",
     );
+    // The whole script is one block: bash reads all of it before running any of it,
+    // so the check at the end can write a new copy of this file safely.
+    s.push_str("{\n");
     s.push_str("HERE=\"$(cd \"$(dirname \"$0\")\" && pwd)\"\n");
     s.push_str(&format!(
         "LOG=\"$HERE/\"{}\n",
@@ -404,10 +518,13 @@ fn render_bash(report: &Report, plan: &Plan, os: OsKind) -> Result<String, Strin
     ));
     s.push_str("exec > >(tee -a \"$LOG\") 2>&1\n\n");
     s.push_str("say() { printf '%s\\n' \"$1\"; }\n");
-    s.push_str("close_window() { echo; read -r -p 'Press Enter to close this window.' _ < /dev/tty || true; }\n");
-    s.push_str("fail() {\n  say ''\n  say \"Step $1 did not work: $2.\"\n  say 'Nothing after it was done.'\n  say 'What to do: read the lines above to see what went wrong. Then start setupcheck again to see what is still missing.'\n  say \"You can also show this to an AI assistant: the whole record is in the file $LOG\"\n  close_window\n  exit 1\n}\n");
+    s.push_str(&format!("close_window() {{\n  # Started by setupcheck in its own window: setupcheck says the last line.\n  [ \"${{{STARTED_BY_CHECKER}:-}}\" = 1 ] && return 0\n  echo; read -r -p 'Press Enter to close this window.' _ < /dev/tty || true\n}}\n"));
+    s.push_str("fail() {\n  say ''\n  say \"Step $1 did not work: $2.\"\n  say 'Nothing after it was done.'\n  say 'What to do: read the lines above to see what went wrong. Then start setupcheck again to see what is still missing.'\n  say \"You can also show this to an AI assistant: the whole record is in the file $LOG\"\n  close_window\n  exit 3\n}\n");
     s.push_str("refresh_path() {\n  # Make tools installed just now usable in this same run.\n  [ -f \"$HOME/.cargo/env\" ] && . \"$HOME/.cargo/env\"\n  for d in \"$HOME/.cargo/bin\" /opt/homebrew/bin /usr/local/bin; do\n    case \":$PATH:\" in *\":$d:\"*) ;; *) [ -d \"$d\" ] && PATH=\"$d:$PATH\" ;; esac\n  done\n  if command -v brew > /dev/null 2>&1; then\n    eval \"$(brew shellenv)\"\n    r=\"$(brew --prefix rustup 2>/dev/null)/bin\"\n    [ -d \"$r\" ] && PATH=\"$r:$PATH\"\n  fi\n  export PATH\n  hash -r\n}\n\n");
-    s.push_str("refresh_path\n");
+    s.push_str("refresh_path\nbuilt=''\n");
+    s.push_str(&format!(
+        "if [ \"${{{STARTED_BY_CHECKER}:-}}\" != 1 ]; then\n"
+    ));
     say(
         &mut s,
         &format!(
@@ -419,31 +536,10 @@ fn render_bash(report: &Report, plan: &Plan, os: OsKind) -> Result<String, Strin
         s.push_str("read -r -p 'Type yes and press Enter if you trust where this app file came from. Anything else stops here: ' trust < /dev/tty\n");
         s.push_str("case \"$trust\" in yes|y|YES|Yes) ;; *) say 'Stopped. Nothing was done.'; close_window; exit 0 ;; esac\n");
     }
-    say(
-        &mut s,
-        &format!("It will do these {total} steps, in this order:"),
-    )?;
-    for st in &plan.steps {
-        say(
-            &mut s,
-            &format!("  {}. {}", st.info.number, capital(&st.info.title)),
-        )?;
+    for line in step_list_lines(plan, os) {
+        say(&mut s, &line)?;
     }
-    if !plan.not_done.is_empty() {
-        say(
-            &mut s,
-            "It cannot do these; do them by hand (the results page explains how):",
-        )?;
-        for n in &plan.not_done {
-            say(&mut s, &format!("  - {n}"))?;
-        }
-    }
-    say(&mut s, "Some steps ask for your computer's own password. Nothing shows on the screen while you type it; that is normal. Type it and press Enter.")?;
-    say(
-        &mut s,
-        "Some steps take a long time and print many lines. That is normal.",
-    )?;
-    s.push_str("echo\nread -r -p 'Press Enter to start, or close this window to cancel. ' _ < /dev/tty\n\n");
+    s.push_str("echo\nread -r -p 'Press Enter to start, or close this window to cancel. ' _ < /dev/tty\nfi\n\n");
     for st in &plan.steps {
         let n = st.info.number;
         let title = q(&st.info.title)?;
@@ -457,6 +553,11 @@ fn render_bash(report: &Report, plan: &Plan, os: OsKind) -> Result<String, Strin
             Action::Run(cmd) => {
                 say(&mut s, &format!("What is normal: {}", cmd.what_happens))?;
                 s.push_str(&format!("{} || fail {n} {title}\n", bash_command(cmd)?));
+                if cmd.installer == Installer::HomebrewOfficial {
+                    // Homebrew's "Next steps": on Apple-chip Macs, new terminal
+                    // windows find Homebrew's programs only with this line.
+                    s.push_str("if [ -x /opt/homebrew/bin/brew ] && ! grep -qs 'brew shellenv' \"$HOME/.zprofile\"; then\n  printf '\\neval \"$(/opt/homebrew/bin/brew shellenv)\"\\n' >> \"$HOME/.zprofile\"\nfi\n");
+                }
             }
             Action::WaitForXcode(cmd) => {
                 say(&mut s, &format!("What is normal: {}", cmd.what_happens))?;
@@ -510,7 +611,7 @@ fn render_bash(report: &Report, plan: &Plan, os: OsKind) -> Result<String, Strin
                     "    ( cd {folder} && {} ) || fail {n} {title}\n",
                     bash_command_bare(cmd)?
                 ));
-                s.push_str("    mins=$(( (SECONDS - start) / 60 ))\n");
+                s.push_str("    built=1\n    mins=$(( (SECONDS - start) / 60 ))\n");
                 s.push_str(&format!("    say \"The build worked. It took about $mins minutes.\"\n    ;;\n  *) say {} ;;\nesac\n", q("The build was left for later.")?));
             }
         }
@@ -519,8 +620,98 @@ fn render_bash(report: &Report, plan: &Plan, os: OsKind) -> Result<String, Strin
     say(&mut s, "")?;
     say(&mut s, "All steps are done. setupcheck now checks this computer again, so you can see the new result.")?;
     let words: Result<Vec<String>, String> = rerun_words(report).iter().map(|w| q(w)).collect();
-    s.push_str(&format!("{}\n", words?.join(" ")));
-    s.push_str("close_window\n");
+    let again = format!("{} '--out' \"$HERE\"", words?.join(" "));
+    s.push_str(&format!("{again}\nresult=$?\n"));
+    s.push_str(&start_offer_bash(report, plan)?);
+    s.push_str("close_window\nexit $result\n}\n");
+    Ok(s)
+}
+
+/// The words said before the one question about starting the app.
+fn start_words(app: &str) -> (String, String) {
+    (
+        format!("{app} opens in a window of its own. This window waits until {app} is closed."),
+        format!("Start {app} now? Type yes and press Enter to start it, or just press Enter to leave it"),
+    )
+}
+
+/// Whether the script offers to start the app: only when it builds the app (the
+/// offer is made only after that build worked) and the start steps can be run.
+fn offers_start<'a>(report: &'a Report, plan: &Plan) -> Option<&'a crate::report::AppStart> {
+    let builds = plan
+        .steps
+        .iter()
+        .any(|s| matches!(s.action, Action::Build(_)));
+    report.app_start.as_ref().filter(|_| builds)
+}
+
+/// The offer to start the app, last of all, after the last check and its page.
+fn start_offer_bash(report: &Report, plan: &Plan) -> Result<String, String> {
+    let Some(start) = offers_start(report, plan) else {
+        return Ok(String::new());
+    };
+    let q = bash_quote;
+    let app = &report.app.name;
+    let (before, question) = start_words(app);
+    let mut cmds = Vec::new();
+    for c in &start.commands {
+        let mut words = Vec::new();
+        for (k, v) in c.env() {
+            words.push(format!("{k}={}", q(v)?));
+        }
+        words.push(q(c.program())?);
+        for a in c.args() {
+            words.push(q(a)?);
+        }
+        cmds.push(words.join(" "));
+    }
+    Ok(format!(
+        "if [ \"$built\" = 1 ]; then\n  say ''\n  say {}\n  read -r -p {} startapp < /dev/tty\n  case \"$startapp\" in\n    yes|y|YES|Yes)\n      ( cd {} && {} ) || say {} ;;\n  esac\nfi\n",
+        q(&before)?,
+        q(&format!("{question}: "))?,
+        q(&start.folder)?,
+        cmds.join(" && "),
+        q(&format!("{app} stopped with an error. The lines above say what went wrong."))?
+    ))
+}
+
+fn start_offer_ps(report: &Report, plan: &Plan) -> Result<String, String> {
+    let Some(start) = offers_start(report, plan) else {
+        return Ok(String::new());
+    };
+    let q = ps_quote;
+    let app = &report.app.name;
+    let (before, question) = start_words(app);
+    let mut s = format!(
+        "if ($built) {{\n  Write-Host ''\n  Write-Host {}\n  $startApp = Read-Host {}\n  if ($startApp -match '^(y|yes)$') {{\n    Push-Location -LiteralPath {}\n    $ok = $true\n",
+        q(&before)?,
+        q(&question)?,
+        q(&start.folder)?
+    );
+    for c in &start.commands {
+        let mut line = vec!["&".to_string(), q(c.program())?];
+        for a in c.args() {
+            line.push(q(a)?);
+        }
+        s.push_str("    if ($ok) {\n");
+        for (k, v) in c.env() {
+            s.push_str(&format!("      $env:{k} = {}\n", q(v)?));
+        }
+        s.push_str(&format!(
+            "      {}\n      $ok = ($LASTEXITCODE -eq 0)\n",
+            line.join(" ")
+        ));
+        for (k, _) in c.env() {
+            s.push_str(&format!("      Remove-Item Env:{k}\n"));
+        }
+        s.push_str("    }\n");
+    }
+    s.push_str(&format!(
+        "    Pop-Location\n    if (-not $ok) {{ Write-Host {} }}\n  }}\n}}\n",
+        q(&format!(
+            "{app} stopped with an error. The lines above say what went wrong."
+        ))?
+    ));
     Ok(s)
 }
 
@@ -542,6 +733,17 @@ fn bash_command(cmd: &InstallCommand) -> Result<String, String> {
 }
 
 fn bash_command_bare(cmd: &InstallCommand) -> Result<String, String> {
+    if matches!(
+        cmd.installer,
+        Installer::HomebrewOfficial | Installer::RustupOfficial
+    ) {
+        // One of the two official installers: its fixed command, written as it is.
+        return crate::install::OFFICIAL_INSTALLS
+            .iter()
+            .find(|c| **c == cmd.text)
+            .map(|c| c.to_string())
+            .ok_or_else(|| "not one of the fixed installer commands".to_string());
+    }
     let mut words = Vec::new();
     for (k, v) in &cmd.env {
         words.push(format!("{k}={}", bash_quote(v)?));
@@ -558,9 +760,18 @@ fn bash_command_bare(cmd: &InstallCommand) -> Result<String, String> {
 /// The first lines of the `.cmd` file. cmd.exe reads only these: they start
 /// PowerShell, which reads the whole file (the lines here are a comment to it).
 /// The file's own path reaches PowerShell through a setting, never as text.
-pub const CMD_LAUNCHER: &str = "<# :\r\n@echo off\r\nsetlocal\r\nset \"SETUPCHECK_SCRIPT=%~f0\"\r\npowershell -NoProfile -ExecutionPolicy Bypass -Command \"Invoke-Expression ([System.IO.File]::ReadAllText($env:SETUPCHECK_SCRIPT))\"\r\nexit /b %errorlevel%\r\n#>\r\n";
+/// `& exit /b` is on the same line, so cmd.exe reads nothing more from the file
+/// after PowerShell ends (the check at the end may have written a new copy), and
+/// it keeps PowerShell's exit code.
+pub const CMD_LAUNCHER: &str = "<# :\r\n@echo off\r\nsetlocal\r\nset \"SETUPCHECK_SCRIPT=%~f0\"\r\npowershell -NoProfile -ExecutionPolicy Bypass -Command \"Invoke-Expression ([System.IO.File]::ReadAllText($env:SETUPCHECK_SCRIPT))\" & exit /b\r\n#>\r\n";
 
 fn ps_command(cmd: &InstallCommand) -> Result<String, String> {
+    if matches!(
+        cmd.installer,
+        Installer::HomebrewOfficial | Installer::RustupOfficial
+    ) {
+        return Err("this installer is not for Windows".into());
+    }
     let mut words = vec!["&".to_string(), ps_quote(&cmd.program)?];
     for a in &cmd.args {
         words.push(ps_quote(a)?);
@@ -584,9 +795,11 @@ fn render_powershell(report: &Report, plan: &Plan) -> Result<String, String> {
     s.push_str("# It runs only commands that setupcheck made itself. Its log is kept beside it.\n");
     s.push_str("$Log = [System.IO.Path]::ChangeExtension($env:SETUPCHECK_SCRIPT, '.log')\n");
     s.push_str("Start-Transcript -Path $Log -Append | Out-Null\n");
-    s.push_str("function Close-Window { Write-Host ''; Read-Host 'Press Enter to close this window' | Out-Null }\n");
-    s.push_str("function Stop-Failed($n, $title) {\n  Write-Host ''\n  Write-Host \"Step $n did not work: $title.\"\n  Write-Host 'Nothing after it was done.'\n  Write-Host 'What to do: read the lines above to see what went wrong. Then start setupcheck again to see what is still missing.'\n  Write-Host \"You can also show this to an AI assistant: the whole record is in the file $Log\"\n  Stop-Transcript | Out-Null\n  Close-Window\n  exit 1\n}\n");
+    s.push_str(&format!("function Close-Window {{\n  # Started by setupcheck in its own window: setupcheck says the last line.\n  if ($env:{STARTED_BY_CHECKER} -eq '1') {{ return }}\n  Write-Host ''; Read-Host 'Press Enter to close this window' | Out-Null\n}}\n"));
+    s.push_str("function Stop-Failed($n, $title) {\n  Write-Host ''\n  Write-Host \"Step $n did not work: $title.\"\n  Write-Host 'Nothing after it was done.'\n  Write-Host 'What to do: read the lines above to see what went wrong. Then start setupcheck again to see what is still missing.'\n  Write-Host \"You can also show this to an AI assistant: the whole record is in the file $Log\"\n  Stop-Transcript | Out-Null\n  Close-Window\n  exit 3\n}\n");
     s.push_str("function Update-SearchPath {\n  # Make programs installed just now usable in this same window.\n  $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')\n  $cargoBin = Join-Path $env:USERPROFILE '.cargo\\bin'\n  if (Test-Path $cargoBin) { $env:Path = $cargoBin + ';' + $env:Path }\n}\n\n");
+    s.push_str(&format!("if ($env:{STARTED_BY_CHECKER} -ne '1') {{\n"));
+    s.push_str("$built = $false\n");
     say(
         &mut s,
         &format!(
@@ -598,31 +811,12 @@ fn render_powershell(report: &Report, plan: &Plan) -> Result<String, String> {
         s.push_str("$trust = Read-Host 'Type yes and press Enter if you trust where this app file came from. Anything else stops here'\n");
         s.push_str("if ($trust -notmatch '^(y|yes)$') { Write-Host 'Stopped. Nothing was done.'; Stop-Transcript | Out-Null; Close-Window; exit 0 }\n");
     }
-    say(
-        &mut s,
-        &format!("It will do these {total} steps, in this order:"),
-    )?;
-    for st in &plan.steps {
-        say(
-            &mut s,
-            &format!("  {}. {}", st.info.number, capital(&st.info.title)),
-        )?;
+    for line in step_list_lines(plan, OsKind::Windows) {
+        say(&mut s, &line)?;
     }
-    if !plan.not_done.is_empty() {
-        say(
-            &mut s,
-            "It cannot do these; do them by hand (the results page explains how):",
-        )?;
-        for n in &plan.not_done {
-            say(&mut s, &format!("  - {n}"))?;
-        }
-    }
-    say(&mut s, "Some steps make Windows ask \"Do you want to allow this app to make changes to your device?\": click Yes.")?;
-    say(
-        &mut s,
-        "Some steps take a long time and print many lines. That is normal.",
-    )?;
-    s.push_str("Read-Host 'Press Enter to start, or close this window to cancel' | Out-Null\n\n");
+    s.push_str(
+        "Read-Host 'Press Enter to start, or close this window to cancel' | Out-Null\n}\n\n",
+    );
     for st in &plan.steps {
         let n = st.info.number;
         let title = q(&st.info.title)?;
@@ -678,7 +872,7 @@ fn render_powershell(report: &Report, plan: &Plan) -> Result<String, String> {
                     s.push_str(&format!("  Remove-Item Env:{k}\n"));
                 }
                 s.push_str(&format!(
-                    "  if ($code -ne 0) {{ Stop-Failed {n} {title} }}\n  $mins = [int]((Get-Date) - $started).TotalMinutes\n  Write-Host \"The build worked. It took about $mins minutes.\"\n}} else {{ Write-Host {} }}\n",
+                    "  if ($code -ne 0) {{ Stop-Failed {n} {title} }}\n  $built = $true\n  $mins = [int]((Get-Date) - $started).TotalMinutes\n  Write-Host \"The build worked. It took about $mins minutes.\"\n}} else {{ Write-Host {} }}\n",
                     q("The build was left for later.")?
                 ));
             }
@@ -692,8 +886,12 @@ fn render_powershell(report: &Report, plan: &Plan) -> Result<String, String> {
     for w in &words {
         line.push(q(w)?);
     }
-    s.push_str(&format!("{}\n", line.join(" ")));
-    s.push_str("Stop-Transcript | Out-Null\nClose-Window\n");
+    line.push("'--out'".into());
+    line.push("(Split-Path -Parent $env:SETUPCHECK_SCRIPT)".into());
+    let again = line.join(" ");
+    s.push_str(&format!("{again}\n$result = $LASTEXITCODE\n"));
+    s.push_str(&start_offer_ps(report, plan)?);
+    s.push_str("Stop-Transcript | Out-Null\nClose-Window\nexit $result\n");
     Ok(s.replace("\r\n", "\n").replace('\n', "\r\n"))
 }
 
@@ -776,6 +974,10 @@ mod tests {
                     | Action::WaitForXcode(c)
                     | Action::Download(c)
                     | Action::Build(c) => {
+                        if ["/bin/bash", "sh"].contains(&c.program.as_str()) {
+                            assert!(crate::install::OFFICIAL_INSTALLS.contains(&c.text.as_str()));
+                            continue;
+                        }
                         assert!(
                             [
                                 "rustup",
@@ -800,39 +1002,228 @@ mod tests {
         }
     }
 
+    fn report_with(text: &str, os: OsKind) -> Report {
+        let app = parse(text).unwrap();
+        let mut s = crate::fake::fresh(os);
+        s.cmd("winget --version", crate::fake::ok("v1.9\r\n"));
+        run_checks(
+            &s,
+            &app,
+            &Options {
+                source_folder: Some(if os == OsKind::Windows {
+                    "C:\\src".into()
+                } else {
+                    "/src".into()
+                }),
+                ..Options::default()
+            },
+        )
+    }
+
     #[test]
-    fn shown_only_steps_never_reach_the_script() {
+    fn test_steps_never_reach_the_script_and_start_steps_only_in_the_last_offer() {
         let text = format!(
-            "{SAMPLE}\n[build]\n[[build.start]]\ncargo = [\"xtask\", \"models\"]\n[[build.start]]\ncargo = [\"run\", \"-p\", \"demo\"]\napp_words = [\"--sample\"]\n[[build.test]]\ncargo = [\"test\", \"-p\", \"demo\"]\n"
+            "{SAMPLE}\n[build]\n[[build.start]]\ncargo = [\"xtask\", \"models\"]\n[[build.start]]\ncargo = [\"run\", \"-p\", \"demo\"]\napp_words = [\"--sample\"]\n[[build.test]]\ncargo = [\"test\", \"-p\", \"demo\"]\n[[build.test]]\ncargo = [\"nextest\", \"run\"]\n"
         );
-        let app = parse(&text).unwrap();
         for os in [OsKind::Linux, OsKind::Macos, OsKind::Windows] {
-            let s = FakeSystem::new(os);
-            let r = run_checks(
-                &s,
-                &app,
-                &Options {
-                    source_folder: Some(if os == OsKind::Windows {
-                        "C:\\src".into()
-                    } else {
-                        "/src".into()
-                    }),
-                    ..Options::default()
-                },
-            );
+            let r = report_with(&text, os);
             let p = plan(&r);
-            let script = render(&r, &p, os).unwrap();
-            for bad in [
-                "xtask",
-                "'run'",
-                "'test'",
-                "--sample",
-                "cargo run",
-                "cargo test",
-            ] {
+            assert!(
+                p.steps.iter().any(|s| matches!(s.action, Action::Build(_))),
+                "{os:?}"
+            );
+            let script = render(&r, &p, os).unwrap().replace("\r\n", "\n");
+            // Test steps: never.
+            for bad in ["'test'", "nextest", "cargo test"] {
                 assert!(!script.contains(bad), "{os:?}: script contains {bad}");
             }
+            // Start steps: only in the offer at the very end, after the last check,
+            // and only when the build in this run worked.
+            let offer = script
+                .find("Start Demo now?")
+                .unwrap_or_else(|| panic!("{os:?}: no start offer"));
+            let last_check = script.rfind("'--check-only'").unwrap();
+            assert!(last_check < offer, "{os:?}");
+            for start_word in ["'xtask' 'models'", "'run' '-p' 'demo' '--' '--sample'"] {
+                let at = script
+                    .find(start_word)
+                    .unwrap_or_else(|| panic!("{os:?}: {start_word}"));
+                assert!(at > offer, "{os:?}: {start_word} before the offer");
+            }
+            if os == OsKind::Windows {
+                assert!(script.contains("if ($built) {"));
+                assert!(script.contains("  $built = $true\n"));
+            } else {
+                assert!(script.contains("if [ \"$built\" = 1 ]; then"));
+                assert!(script.contains("    built=1\n"));
+                assert_eq!(script.matches("built=1").count(), 1);
+            }
         }
+    }
+
+    fn fresh_plan(os: OsKind, s: FakeSystem) -> Plan {
+        let app = parse(include_str!("../apps/vectorcraft.toml")).unwrap();
+        let folder = match os {
+            OsKind::Windows => "C:\\Users\\sam\\Projects",
+            OsKind::Macos => "/Users/sam/Projects",
+            _ => "/home/sam/Projects",
+        };
+        let r = run_checks(
+            &s,
+            &app,
+            &Options {
+                source_folder: Some(folder.into()),
+                ..Options::default()
+            },
+        );
+        let p = plan(&r);
+        // The script can be written for it.
+        render(&r, &p, os).unwrap();
+        p
+    }
+
+    fn titles(p: &Plan) -> Vec<String> {
+        p.steps
+            .iter()
+            .map(|s| format!("{}. {}", s.info.number, capital(&s.info.title)))
+            .collect()
+    }
+
+    #[test]
+    fn a_fresh_computer_gets_a_step_for_everything_vectorcraft_needs() {
+        let mac = fresh_plan(OsKind::Macos, crate::fake::fresh(OsKind::Macos));
+        assert_eq!(
+            titles(&mac),
+            [
+                "1. Installing Homebrew, the installer many Mac tools come through, from Homebrew's own website",
+                "2. Installing Git",
+                "3. Telling Git your name and email",
+                "4. Installing GitHub command tool (gh)",
+                "5. Signing in to GitHub",
+                "6. Installing Rust with Rust's own installer",
+                "7. Setting up Rust's compiler and build tool",
+                "8. Making your own public copy of VectorCraft on GitHub and downloading its code",
+                "9. Installing Rust support for web browsers (wasm32-unknown-unknown)",
+                "10. Installing Trunk (web build tool)",
+                "11. Building VectorCraft",
+            ]
+        );
+        let win = fresh_plan(OsKind::Windows, crate::fake::fresh(OsKind::Windows));
+        assert_eq!(
+            titles(&win),
+            [
+                "1. Installing Microsoft C++ Build Tools",
+                "2. Installing Git",
+                "3. Telling Git your name and email",
+                "4. Installing GitHub command tool (gh)",
+                "5. Signing in to GitHub",
+                "6. Installing Rust installer (rustup)",
+                "7. Setting up Rust's compiler and build tool",
+                "8. Making your own public copy of VectorCraft on GitHub and downloading its code",
+                "9. Installing Rust support for web browsers (wasm32-unknown-unknown)",
+                "10. Installing Trunk (web build tool)",
+                "11. Building VectorCraft",
+            ]
+        );
+        let linux = fresh_plan(OsKind::Linux, crate::fake::fresh(OsKind::Linux));
+        assert_eq!(
+            titles(&linux),
+            [
+                "1. Refreshing the list of programs this computer can install",
+                "2. Installing C compiler",
+                "3. Installing Git",
+                "4. Telling Git your name and email",
+                "5. Installing GitHub command tool (gh)",
+                "6. Signing in to GitHub",
+                "7. Installing Rust with Rust's own installer",
+                "8. Setting up Rust's compiler and build tool",
+                "9. Installing pkg-config",
+                "10. Installing System libraries",
+                "11. Making your own public copy of VectorCraft on GitHub and downloading its code",
+                "12. Installing Rust support for web browsers (wasm32-unknown-unknown)",
+                "13. Installing Trunk (web build tool)",
+                "14. Building VectorCraft",
+            ]
+        );
+        // Nothing is left to do by hand on any of them.
+        for p in [&mac, &win, &linux] {
+            assert!(p.not_done.is_empty(), "{:?}", p.not_done);
+        }
+        // Ubuntu has wget but not curl: Rust's installer is fetched with wget.
+        assert_eq!(
+            linux.steps[6].info.command,
+            crate::install::RUSTUP_INSTALL_WGET
+        );
+        assert_eq!(
+            mac.steps[5].info.command,
+            crate::install::RUSTUP_INSTALL_CURL
+        );
+        // System installs in the script do not ask again; apt's list is refreshed first.
+        assert_eq!(linux.steps[0].info.command, "sudo apt-get update");
+        assert_eq!(linux.steps[2].info.command, "sudo apt-get install -y git");
+        // With neither curl nor wget, curl is installed first.
+        let mut bare = crate::fake::fresh(OsKind::Linux);
+        bare.files.remove("/usr/bin/wget");
+        let p = fresh_plan(OsKind::Linux, bare);
+        let ids: Vec<&str> = p.steps.iter().map(|s| s.info.item_id.as_str()).collect();
+        let curl = ids.iter().position(|i| *i == "curl").unwrap();
+        let rustup = ids.iter().position(|i| *i == "rustup").unwrap();
+        assert!(curl < rustup, "{ids:?}");
+        assert_eq!(p.steps[curl].info.command, "sudo apt-get install -y curl");
+        assert_eq!(
+            p.steps[rustup].info.command,
+            crate::install::RUSTUP_INSTALL_CURL
+        );
+    }
+
+    #[test]
+    fn start_steps_that_keep_running_are_never_run() {
+        // Like ArtCraft on Windows: two start steps, one keeps running.
+        let text = format!(
+            "{SAMPLE}\n[build]\n[[build.start]]\nscript = \"script/demo/frontend.ps1\"\nkeeps_running = true\n[[build.start]]\ncargo = [\"run\", \"-p\", \"demo\"]\n"
+        );
+        for os in [OsKind::Linux, OsKind::Macos, OsKind::Windows] {
+            let r = report_with(&text, os);
+            assert!(r.app_start.is_none());
+            let script = render(&r, &plan(&r), os).unwrap();
+            assert!(!script.contains("Start Demo now?"), "{os:?}");
+            assert!(!script.contains("frontend"), "{os:?}");
+            assert!(!script.contains("'run' '-p' 'demo'"), "{os:?}");
+        }
+    }
+
+    #[test]
+    fn fresh_mac_installs_homebrew_first_with_its_own_command() {
+        let r = report_with(SAMPLE, OsKind::Macos);
+        let p = plan(&r);
+        assert_eq!(
+            p.steps[0].info.title,
+            "installing Homebrew, the installer many Mac tools come through, from Homebrew's own website"
+        );
+        // Homebrew's installer brings Apple's command line tools: no second step.
+        assert!(!p
+            .steps
+            .iter()
+            .any(|s| matches!(s.action, Action::WaitForXcode(_))));
+        let text = render(&r, &p, OsKind::Macos).unwrap();
+        assert!(text.contains(&format!(
+            "\n{} || fail 1 'installing Homebrew, the installer many Mac tools come through, from Homebrew'\\''s own website'\n",
+            crate::install::HOMEBREW_INSTALL
+        )));
+        assert!(text.contains(
+            "printf '\\neval \"$(/opt/homebrew/bin/brew shellenv)\"\\n' >> \"$HOME/.zprofile\""
+        ));
+        assert!(text.contains(&format!(
+            "\n{} || fail ",
+            crate::install::RUSTUP_INSTALL_CURL
+        )));
+        assert!(
+            !p.not_done
+                .iter()
+                .any(|n| n.contains("Homebrew") || n.contains("rustup")),
+            "{:?}",
+            p.not_done
+        );
     }
 
     #[test]
@@ -935,6 +1326,82 @@ mod tests {
     }
 
     #[test]
+    fn started_by_the_checker_the_start_question_is_skipped_and_double_click_still_asks() {
+        for os in [OsKind::Linux, OsKind::Macos, OsKind::Windows] {
+            let folder = if os == OsKind::Windows {
+                "C:\\src"
+            } else {
+                "/src"
+            };
+            let r = report_for(os, folder);
+            let text = render(&r, &plan(&r), os).unwrap().replace("\r\n", "\n");
+            let (open_guard, start, close_guard) = if os == OsKind::Windows {
+                (
+                    "if ($env:SETUPCHECK_STARTED_BY_CHECKER -ne '1') {\n",
+                    "Read-Host 'Press Enter to start, or close this window to cancel' | Out-Null\n}\n",
+                    "  if ($env:SETUPCHECK_STARTED_BY_CHECKER -eq '1') { return }\n",
+                )
+            } else {
+                (
+                    "if [ \"${SETUPCHECK_STARTED_BY_CHECKER:-}\" != 1 ]; then\n",
+                    "read -r -p 'Press Enter to start, or close this window to cancel. ' _ < /dev/tty\nfi\n",
+                    "  [ \"${SETUPCHECK_STARTED_BY_CHECKER:-}\" = 1 ] && return 0\n",
+                )
+            };
+            // The list and the one start question are inside the guard: asked on a
+            // double-click (no setting), skipped when the checker started the script.
+            let g = text.find(open_guard).unwrap_or_else(|| panic!("{os:?}"));
+            let st = text.find(start).unwrap_or_else(|| panic!("{os:?}"));
+            assert!(g < st);
+            assert!(text[g..st].contains("It will do these"));
+            assert_eq!(text.matches("Press Enter to start").count(), 1);
+            // Closing the window: only when not started by the checker.
+            assert!(text.contains(close_guard), "{os:?}");
+            // A failed step ends with 3; the last check writes into the script's own
+            // folder and opens its page (setupcheck passes --no-open on through a
+            // setting, never by changing the script).
+            assert!(!text.contains("--no-open"));
+            if os == OsKind::Windows {
+                assert!(text.contains("  exit 3\n"));
+                assert!(text.contains(
+                    "'--out' (Split-Path -Parent $env:SETUPCHECK_SCRIPT)\n$result = $LASTEXITCODE\n"
+                ));
+                assert!(text.contains("exit $result\n"));
+                assert!(CMD_LAUNCHER.contains("& exit /b\r\n#>"));
+            } else {
+                assert!(text.contains("  exit 3\n}"));
+                assert!(text.contains("'--out' \"$HERE\"\nresult=$?\n"));
+                assert!(text.ends_with("close_window\nexit $result\n}\n"));
+                assert!(text.contains("\n{\nHERE="));
+            }
+        }
+    }
+
+    #[test]
+    fn how_the_checker_starts_each_script() {
+        assert_eq!(
+            checker_start(OsKind::Windows, "C:\\r\\Get ready for Demo.cmd"),
+            (
+                "cmd",
+                vec![
+                    "/D".to_string(),
+                    "/C".into(),
+                    "call".into(),
+                    "C:\\r\\Get ready for Demo.cmd".into()
+                ]
+            )
+        );
+        assert_eq!(
+            checker_start(OsKind::Macos, "/r/Get ready for Demo.command"),
+            ("bash", vec!["/r/Get ready for Demo.command".to_string()])
+        );
+        assert_eq!(
+            checker_start(OsKind::Linux, "/r/Get ready for Demo.sh"),
+            ("bash", vec!["/r/Get ready for Demo.sh".to_string()])
+        );
+    }
+
+    #[test]
     fn a_value_that_cannot_be_made_safe_is_refused() {
         let r = report_for(OsKind::Windows, "C:\\bad\u{7}folder");
         let p = plan(&r);
@@ -1006,7 +1473,8 @@ mod tests {
 
     #[test]
     fn macos_waits_for_apples_installer() {
-        let s = FakeSystem::new(OsKind::Macos);
+        let mut s = FakeSystem::new(OsKind::Macos);
+        s.cmd("brew --version", crate::fake::ok("Homebrew 4.4.0\n"));
         let r = run_checks(
             &s,
             &parse(SAMPLE).unwrap(),

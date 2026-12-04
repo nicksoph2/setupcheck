@@ -44,7 +44,7 @@ pub fn render(report: &Report) -> String {
     match script.map(|s| s.status.as_str()) {
         Some("script") => {
             let sc = script.unwrap_or_else(|| unreachable!());
-            out.push_str("  setupcheck has made a script that does the steps below for you, in order. It lists them, asks you once before it starts, then runs straight through.\n");
+            out.push_str("  setupcheck has made a script that does the steps below for you, in order. It is the way to start the same steps later, by yourself. It lists them, asks you once before it starts, then runs straight through.\n");
             out.push_str(&format!(
                 "  The script: {}\n",
                 sc.file_name.clone().unwrap_or_default()

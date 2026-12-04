@@ -29,6 +29,32 @@ pub enum Installer {
     GhFork,
     /// `cargo check` or `cargo build`, run in the app's downloaded source folder.
     CargoBuild,
+    /// Homebrew's own installer, downloaded from Homebrew's fixed address and run
+    /// (macOS only). The whole command is `HOMEBREW_INSTALL`.
+    HomebrewOfficial,
+    /// Rust's own installer, downloaded from `https://sh.rustup.rs` and run (macOS
+    /// and Linux). The whole command is `RUSTUP_INSTALL_CURL` or `RUSTUP_INSTALL_WGET`.
+    RustupOfficial,
+}
+
+/// Homebrew's own install command, exactly as shown on https://brew.sh.
+pub const HOMEBREW_INSTALL: &str =
+    "/bin/bash -c \"$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)\"";
+/// Rust's own install command, as shown on https://rustup.rs, with `-y` so that it
+/// installs the usual choices without asking.
+pub const RUSTUP_INSTALL_CURL: &str =
+    "curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y";
+/// The same with `wget`, for systems without `curl` (a fresh Ubuntu desktop).
+pub const RUSTUP_INSTALL_WGET: &str = "wget -qO- https://sh.rustup.rs | sh -s -- -y";
+/// The only commands ever downloaded and run: the two official installers.
+pub const OFFICIAL_INSTALLS: [&str; 3] =
+    [HOMEBREW_INSTALL, RUSTUP_INSTALL_CURL, RUSTUP_INSTALL_WGET];
+
+/// How Rust's installer is downloaded on macOS and Linux.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fetch {
+    Curl,
+    Wget,
 }
 
 /// A finished install command.
@@ -57,8 +83,13 @@ pub struct InstallCommand {
 /// Something that can be installed.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Need {
-    /// Rust's own installer, rustup.
-    Rustup,
+    /// Rust's own installer, rustup: Rust's official installer on macOS and Linux
+    /// (fetched with `fetch`), winget on Windows.
+    Rustup {
+        fetch: Fetch,
+    },
+    /// Homebrew, with Homebrew's own installer (macOS).
+    Homebrew,
     /// Make the latest stable Rust the one used by default.
     DefaultStableRust,
     /// Update the stable Rust to the latest release.
@@ -135,11 +166,20 @@ fn make(installer: Installer, args: Vec<String>) -> InstallCommand {
         Installer::Pacman => ("sudo", [vec!["pacman".to_string()], args].concat(), true),
         Installer::GhFork => ("gh", args, false),
         Installer::CargoBuild => ("cargo", args, false),
+        Installer::HomebrewOfficial => ("/bin/bash", args, false),
+        Installer::RustupOfficial => ("sh", args, false),
     };
     let mut text = program.to_string();
     for a in &args {
         text.push(' ');
         text.push_str(&quote(a));
+    }
+    // The official installers are shown as their own fixed command.
+    if matches!(
+        installer,
+        Installer::HomebrewOfficial | Installer::RustupOfficial
+    ) {
+        text = args.last().cloned().unwrap_or_default();
     }
     let (what_happens, how_to_tell) = plain_words(installer);
     InstallCommand {
@@ -169,7 +209,7 @@ fn plain_words(installer: Installer) -> (&'static str, &'static str) {
             "It has worked when one of the last lines starts with \"Installed package\" and no line starts with \"error\".",
         ),
         Installer::Winget => (
-            "It downloads and installs the program. The first time, it may ask you to agree to the terms of the Microsoft Store source: type Y and press Enter. A window may ask \"Do you want to allow this app to make changes to your device?\": click Yes. It usually takes 1 to 5 minutes.",
+            "It downloads and installs the program. The first time, it may ask whether you agree to the terms of its source (the Microsoft Store): read them and answer yourself (Y to agree, then Enter); setupcheck never agrees for you. A window may ask \"Do you want to allow this app to make changes to your device?\": click Yes. It usually takes 1 to 5 minutes.",
             "It has worked when it says \"Successfully installed\". Close the terminal window and open a new one before you check again, so that the new program is found.",
         ),
         Installer::Homebrew => (
@@ -184,6 +224,14 @@ fn plain_words(installer: Installer) -> (&'static str, &'static str) {
         Installer::GhFork => (
             "It makes your own copy of the app on GitHub (a \"fork\") if you do not have one yet. Then it downloads the code to this computer (a \"clone\"), into a new folder named after the app. It asks no questions. It takes from under a minute to several minutes, depending on the size of the app and your internet connection. Lines such as \"Cloning into\" and \"Receiving objects\" show the progress; that is normal.",
             "It has worked when it says that it cloned your copy (for example \"Cloned fork\") and no line starts with \"error\" or \"failed\".",
+        ),
+        Installer::HomebrewOfficial => (
+            "It downloads Homebrew's own installer from Homebrew's website and runs it. It asks you to press Return to go on, and for the password you use to log in to this Mac: nothing shows on the screen while you type it; that is normal. If Apple's command line tools are missing, it installs them too, which can take several minutes more. It takes 5 to 20 minutes in all, and many lines scroll past.",
+            "It has worked when it says \"Installation successful!\". In a new terminal window, typing brew --version and pressing Return prints a version number.",
+        ),
+        Installer::RustupOfficial => (
+            "It downloads Rust's own installer from https://sh.rustup.rs and runs it. It installs Rust's usual parts without asking (often a few hundred megabytes). It usually takes 2 to 10 minutes, and lines showing the download progress appear; that is normal. It asks no questions.",
+            "It has worked when it says \"Rust is installed now. Great!\". Close the terminal window and open a new one so that the new programs are found.",
         ),
         Installer::CargoBuild => (
             "It downloads the app's Rust packages and builds the app on this computer. A first build can take a long time: from about 5 minutes to more than an hour, depending on the app and the computer. The computer may be busy and its fan loud. Many lines starting with \"Compiling\" scroll past. Lines starting with \"warning\" are normal. It asks no questions.",
@@ -292,16 +340,34 @@ pub fn build(
     family: Option<LinuxFamily>,
 ) -> Result<InstallCommand, NoCommand> {
     match need {
-        Need::Rustup => {
-            let names = PackageNames {
-                winget: Some("Rustlang.Rustup".into()),
-                brew: Some("rustup".into()),
-                apt: Some("rustup".into()),
-                dnf: Some("rustup".into()),
-                pacman: Some("rustup".into()),
-            };
-            build(&Need::Package(names), os, family)
-        }
+        Need::Rustup { fetch } => match os {
+            // Rust's own installer works the same on every Mac and every kind of Linux.
+            OsKind::Macos | OsKind::Linux => Ok(make(
+                Installer::RustupOfficial,
+                vec![
+                    "-c".into(),
+                    match fetch {
+                        Fetch::Curl => RUSTUP_INSTALL_CURL,
+                        Fetch::Wget => RUSTUP_INSTALL_WGET,
+                    }
+                    .into(),
+                ],
+            )),
+            _ => {
+                let names = PackageNames {
+                    winget: Some("Rustlang.Rustup".into()),
+                    ..Default::default()
+                };
+                build(&Need::Package(names), os, family)
+            }
+        },
+        Need::Homebrew => match os {
+            OsKind::Macos => Ok(make(
+                Installer::HomebrewOfficial,
+                vec!["-c".into(), HOMEBREW_INSTALL.into()],
+            )),
+            _ => Err(NoCommand("Homebrew is only for the Mac.".into())),
+        },
         Need::DefaultStableRust => Ok(make(Installer::Rustup, strs(&["default", "stable"]))),
         Need::UpdateStableRust => Ok(make(Installer::Rustup, strs(&["update", "stable"]))),
         Need::Toolchain { name, components, targets } => {
@@ -389,6 +455,32 @@ pub fn build(
             ]),
         ))),
     }
+}
+
+/// The form of a system install the "get ready" script runs, after the person has
+/// agreed once: with the "do not ask again" flag (`-y` for apt and dnf,
+/// `--noconfirm` for pacman). Other commands are returned unchanged.
+pub fn for_script(cmd: &InstallCommand) -> InstallCommand {
+    let flag = match cmd.installer {
+        Installer::Apt | Installer::Dnf => "-y",
+        Installer::Pacman => "--noconfirm",
+        _ => return cmd.clone(),
+    };
+    let mut args = cmd.args.clone();
+    // sudo <tool> <install word> ...: the flag goes after the install word.
+    let at = 2.min(args.len());
+    args.insert(at, flag.to_string());
+    let mut c = make(cmd.installer, args[1..].to_vec());
+    c.what_happens = "It asks for your password first. Type the password you use to log in to this computer and press Enter. Nothing shows on the screen while you type it; that is normal. Then it installs without asking again. It usually takes 1 to 10 minutes, and many lines scroll past.".into();
+    c.how_to_tell = cmd.how_to_tell.clone();
+    c
+}
+
+/// `sudo apt-get update`: refreshes apt's list of packages before the first install.
+pub fn apt_update() -> InstallCommand {
+    let mut c = make(Installer::Apt, strs(&["update"]));
+    c.what_happens = "It asks for your password (nothing shows while you type it; that is normal), then downloads the newest list of packages. It usually takes under a minute.".into();
+    c
 }
 
 fn msvc(mut c: InstallCommand) -> InstallCommand {
@@ -481,7 +573,9 @@ mod tests {
     #[test]
     fn every_command_starts_with_a_built_in_installer() {
         let needs = vec![
-            Need::Rustup,
+            Need::Rustup { fetch: Fetch::Curl },
+            Need::Rustup { fetch: Fetch::Wget },
+            Need::Homebrew,
             Need::DefaultStableRust,
             Need::UpdateStableRust,
             Need::Toolchain {
@@ -531,6 +625,12 @@ mod tests {
         for (os, f) in ALL {
             for n in &needs {
                 if let Ok(c) = build(n, os, f) {
+                    // The two official installers: only their fixed commands.
+                    if c.program == "/bin/bash" || c.program == "sh" {
+                        assert!(OFFICIAL_INSTALLS.contains(&c.text.as_str()), "{}", c.text);
+                        assert_eq!(c.args, ["-c".to_string(), c.text.clone()]);
+                        continue;
+                    }
                     assert!(allowed.contains(&c.program.as_str()), "{}", c.text);
                     if c.program == "gh" {
                         assert_eq!(c.args[..2], ["repo", "fork"], "{}", c.text);
@@ -545,6 +645,71 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    #[test]
+    fn script_forms_do_not_ask_again() {
+        let pk = |f| build(&Need::Package(git_package()), OsKind::Linux, Some(f)).unwrap();
+        assert_eq!(
+            for_script(&pk(LinuxFamily::Apt)).text,
+            "sudo apt-get install -y git"
+        );
+        assert_eq!(
+            for_script(&pk(LinuxFamily::Dnf)).text,
+            "sudo dnf install -y git"
+        );
+        assert_eq!(
+            for_script(&pk(LinuxFamily::Pacman)).text,
+            "sudo pacman -S --noconfirm --needed git"
+        );
+        assert_eq!(apt_update().text, "sudo apt-get update");
+        // Others are unchanged; the per-item flow keeps asking.
+        let brew = build(&Need::Package(git_package()), OsKind::Macos, None).unwrap();
+        assert_eq!(for_script(&brew), brew);
+        assert_eq!(pk(LinuxFamily::Apt).text, "sudo apt-get install git");
+    }
+
+    #[test]
+    fn the_two_official_installers_are_fixed_commands() {
+        let h = build(&Need::Homebrew, OsKind::Macos, None).unwrap();
+        assert_eq!(h.text, "/bin/bash -c \"$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)\"");
+        assert_eq!(
+            (h.program.as_str(), h.args.clone()),
+            ("/bin/bash", vec!["-c".to_string(), h.text.clone()])
+        );
+        assert!(build(&Need::Homebrew, OsKind::Linux, Some(LinuxFamily::Apt)).is_err());
+        for os in [OsKind::Macos, OsKind::Linux] {
+            let c = build(
+                &Need::Rustup { fetch: Fetch::Curl },
+                os,
+                Some(LinuxFamily::Apt),
+            )
+            .unwrap();
+            assert_eq!(
+                c.text,
+                "curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y"
+            );
+            let w = build(
+                &Need::Rustup { fetch: Fetch::Wget },
+                os,
+                Some(LinuxFamily::Apt),
+            )
+            .unwrap();
+            assert_eq!(w.text, "wget -qO- https://sh.rustup.rs | sh -s -- -y");
+            assert_eq!(w.program, "sh");
+        }
+        let win = build(&Need::Rustup { fetch: Fetch::Curl }, OsKind::Windows, None).unwrap();
+        assert_eq!(
+            win.text,
+            "winget install --id Rustlang.Rustup --exact --source winget"
+        );
+        // Only these two addresses are ever downloaded from.
+        for c in OFFICIAL_INSTALLS {
+            assert!(
+                c.contains("https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh")
+                    || c.contains("https://sh.rustup.rs")
+            );
         }
     }
 
@@ -705,7 +870,8 @@ mod tests {
         for (os, f) in ALL {
             for n in [
                 Need::Package(git_package()),
-                Need::Rustup,
+                Need::Rustup { fetch: Fetch::Curl },
+                Need::Homebrew,
                 Need::XcodeTools,
                 Need::MsvcBuildTools,
             ] {

@@ -54,7 +54,7 @@ footer { margin-top: 40px; font-size: 0.9em; color: #666; }
 <p>The folder for the app's code: <code>/tmp/setupcheck-sample-src</code></p>
 </header>
 <h2 id="ready">1. Get this computer ready</h2>
-<p>setupcheck has made a script that does every step in section 2 for you, in order. It lists them, asks you once before it starts, then runs straight through. It asks you for things only you can give: your password, your name and email, and whether to build the app at the end.</p>
+<p>If you typed no when setupcheck offered to get this computer ready in its own window, or you want to do it later, this is how to start the same steps. setupcheck has made a script that does every step in section 2 for you, in order. It lists them, asks you once before it starts, then runs straight through. It asks you for things only you can give: your password, your name and email, and whether to build the app at the end.</p>
 <p><strong>The script:</strong> Get ready for ArtCraft.sh<br><strong>Where it is:</strong> <code>/home/claude/setup-checker/sample-output/Get ready for ArtCraft.sh</code></p>
 <p class="label">How to start the script</p><ol>
 <li>Open a terminal window (how to do this is explained under &quot;How to paste a command&quot;).</li>
@@ -75,7 +75,9 @@ footer { margin-top: 40px; font-size: 0.9em; color: #666; }
 <ol class="next">
 <li><strong>Signing in to GitHub</strong><p><strong>What it is:</strong> Signing in links the GitHub command tool on this computer to your account on GitHub.</p><p><strong>Why it is needed:</strong> Without it, GitHub will not make your copy of the app or accept your fixes.</p><p><strong>How long:</strong> a few minutes.</p><p><strong>What it asks you for:</strong> You finish the sign-in yourself in your web browser: you need a GitHub account (make one at https://github.com/signup if you have none).</p><p class="label">The command it runs</p><pre class="cmd">gh auth login --web --git-protocol https</pre>
 </li>
-<li><strong>Installing System libraries</strong><p><strong>What it is:</strong> System libraries are pieces of shared code that come with the system. ArtCraft is built on top of them.</p><p><strong>Why it is needed:</strong> Without them, building ArtCraft stops with an error naming a missing library. The Linux libraries and tools it needs are: libwebkit2gtk-4.1-dev, libappindicator3-dev, librsvg2-dev, libssl-dev, libclang-dev, libasound2-dev, libxdo-dev, libdbus-1-dev.</p><p><strong>How long:</strong> about 1 to 10 minutes.</p><p><strong>What it asks you for:</strong> Your computer&#39;s own password (nothing shows on the screen while you type it; that is normal), and &quot;Do you want to continue?&quot;: type Y and press Enter.</p><p class="label">The command it runs</p><pre class="cmd">sudo apt-get install libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev libclang-dev libasound2-dev libxdo-dev libdbus-1-dev</pre>
+<li><strong>Refreshing the list of programs this computer can install</strong><p><strong>What it is:</strong> Your system keeps a list of the programs it can install. This fetches the newest one.</p><p><strong>Why it is needed:</strong> With an old list, installing can fail because a package cannot be found.</p><p><strong>How long:</strong> about a minute.</p><p><strong>What it asks you for:</strong> Your computer&#39;s own password (nothing shows on the screen while you type it; that is normal).</p><p class="label">The command it runs</p><pre class="cmd">sudo apt-get update</pre>
+</li>
+<li><strong>Installing System libraries</strong><p><strong>What it is:</strong> System libraries are pieces of shared code that come with the system. ArtCraft is built on top of them.</p><p><strong>Why it is needed:</strong> Without them, building ArtCraft stops with an error naming a missing library. The Linux libraries and tools it needs are: libwebkit2gtk-4.1-dev, libappindicator3-dev, librsvg2-dev, libssl-dev, libclang-dev, libasound2-dev, libxdo-dev, libdbus-1-dev.</p><p><strong>How long:</strong> about 1 to 10 minutes.</p><p><strong>What it asks you for:</strong> Your computer&#39;s own password (nothing shows on the screen while you type it; that is normal).</p><p class="label">The command it runs</p><pre class="cmd">sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev libclang-dev libasound2-dev libxdo-dev libdbus-1-dev</pre>
 </li>
 <li><strong>Installing Tauri command tool</strong><p><strong>What it is:</strong> Tauri command tool is a tool that ArtCraft uses.</p><p><strong>Why it is needed:</strong> Builds and starts the ArtCraft desktop app (cargo tauri).</p><p><strong>How long:</strong> about 5 to 20 minutes.</p><p><strong>What it asks you for:</strong> Nothing.</p><p class="label">The command it runs</p><pre class="cmd">cargo install tauri-cli --locked --version 2.10.0</pre>
 </li>
@@ -122,7 +124,7 @@ gh repo fork storytold/artcraft --clone</pre>
 <li><a href="https://github.com/storytold/craft-contrib/blob/main/standards/claims.md">https://github.com/storytold/craft-contrib/blob/main/standards/claims.md</a> — How to claim an issue before working on it, so two people do not build the same fix.</li>
 </ul>
 <h3>This computer</h3>
-<ul><li>System: Ubuntu 24.04.5 LTS</li><li>Chip: Intel or AMD, 64-bit (x86_64)</li><li>Checked at: 4 December 2026, 14:19 (UTC)</li></ul>
+<ul><li>System: Ubuntu 24.04.5 LTS</li><li>Chip: Intel or AMD, 64-bit (x86_64)</li><li>Checked at: 4 December 2026, 14:53 (UTC)</li></ul>
 <h3>Your computer</h3>
 <div class="card ready" id="item-operating-system"><h3><span>Operating system</span><span class="badge ready">Ready</span></h3>
 <p><strong>What it is:</strong> The operating system is the main program that runs this computer (Windows, macOS or Linux).</p>
@@ -326,7 +328,7 @@ gh repo fork storytold/artcraft --clone</pre>
 <p class="label">Check again</p>
 <pre class="cmd">/home/claude/setup-checker/target/release/setupcheck /home/claude/setup-checker/apps/artcraft.toml --source-folder /tmp/setupcheck-sample-src</pre>
 </div></div>
-<footer>Made by setupcheck 0.01 alpha. A check saves only its results (including the "get ready" script, which does nothing until you start it yourself) and its own small settings file; nothing else on this computer is changed unless you answer yes for that item.</footer>
+<footer>Made by setupcheck 0.01 alpha. A check saves only its results (including the "get ready" script, which does nothing until you agree to its steps or start it yourself) and its own small settings file; nothing else on this computer is changed unless you agree.</footer>
 </main>
 <script>
 document.querySelectorAll('pre.cmd').forEach(function (pre) {
