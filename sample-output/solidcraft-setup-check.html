@@ -53,8 +53,9 @@ footer { margin-top: 40px; font-size: 0.9em; color: #666; }
 <p class="muted">This page shows your name and email; think before sharing it.</p>
 <p>The folder for the app's code: <code>/tmp/setupcheck-sample-src</code></p>
 </header>
+<p class="muted">A message to give your AI assistant will appear here once the app's code is downloaded.</p>
 <h2 id="ready">1. Get this computer ready</h2>
-<p>If you typed no when setupcheck offered to get this computer ready in its own window, or you want to do it later, this is how to start the same steps. setupcheck has made a script that does every step in section 2 for you, in order. It lists them, asks you once before it starts, then runs straight through. It asks you for things only you can give: your password, your name and email, and whether to build the app at the end.</p>
+<p>If you typed no when setupcheck offered to get this computer ready in its own window, or you want to do it later, this is how to start the same steps. setupcheck has made a script that does every step in section 2 for you, in order. It lists them, asks you once before it starts, then runs straight through. It asks you only for what you can give: your password, your name and email, the GitHub sign-in in your web browser, whether to download the app's code (after saying how big it is), and at the very end whether to start the app.</p>
 <p><strong>The script:</strong> Get ready for SolidCraft.sh<br><strong>Where it is:</strong> <code>/home/claude/setup-checker/sample-output/Get ready for SolidCraft.sh</code></p>
 <p class="label">How to start the script</p><ol>
 <li>Open a terminal window (how to do this is explained under &quot;How to paste a command&quot;).</li>
@@ -81,7 +82,7 @@ footer { margin-top: 40px; font-size: 0.9em; color: #666; }
 cd &quot;/tmp/setupcheck-sample-src&quot;
 gh repo fork tangency-labs/solidcraft --clone -- --filter=blob:none --progress</pre>
 </li>
-<li><strong>Building SolidCraft</strong><p><strong>What it is:</strong> Building turns SolidCraft&#39;s code into a program on this computer.</p><p><strong>Why it is needed:</strong> Without a build that works, you cannot try SolidCraft or check that your changes work.</p><p><strong>How long:</strong> from about 5 minutes to more than an hour.</p><p><strong>What it asks you for:</strong> Whether to build now: yes or no. Building can take a long time.</p><p class="label">The command it runs</p><pre class="cmd">cd &quot;/tmp/setupcheck-sample-src/solidcraft&quot;
+<li><strong>Building SolidCraft</strong><p><strong>What it is:</strong> Building turns SolidCraft&#39;s code into a program on this computer.</p><p><strong>Why it is needed:</strong> Without a build that works, you cannot try SolidCraft or check that your changes work.</p><p><strong>How long:</strong> from about 5 minutes to more than an hour.</p><p><strong>What it asks you for:</strong> Nothing. Leave the window open until it finishes.</p><p class="label">The command it runs</p><pre class="cmd">cd &quot;/tmp/setupcheck-sample-src/solidcraft&quot;
 cargo build --release -p solidcraft</pre>
 </li>
 </ol>
@@ -113,7 +114,7 @@ gh repo fork tangency-labs/solidcraft --clone -- --filter=blob:none --progress</
 <li><a href="https://github.com/tangency-labs/solidcore">https://github.com/tangency-labs/solidcore</a> — A read-only mirror of the solidcore kernel. Not needed to build; do not open pull requests there.</li>
 </ul>
 <h3>This computer</h3>
-<ul><li>System: Ubuntu 24.04.5 LTS</li><li>Chip: Intel or AMD, 64-bit (x86_64)</li><li>Checked at: 4 December 2026, 16:26 (UTC)</li></ul>
+<ul><li>System: Ubuntu 24.04.5 LTS</li><li>Chip: Intel or AMD, 64-bit (x86_64)</li><li>Checked at: 4 December 2026, 16:59 (UTC)</li></ul>
 <h3>Your computer</h3>
 <div class="card ready" id="item-operating-system"><h3><span>Operating system</span><span class="badge ready">Ready</span></h3>
 <p><strong>What it is:</strong> The operating system is the main program that runs this computer (Windows, macOS or Linux).</p>

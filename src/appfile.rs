@@ -796,7 +796,6 @@ mod tests {
     #[test]
     fn shipped_app_files_and_template_are_accepted() {
         for (name, text) in [
-            ("artcraft", include_str!("../apps/artcraft.toml")),
             ("vectorcraft", include_str!("../apps/vectorcraft.toml")),
             ("solidcraft", include_str!("../apps/solidcraft.toml")),
             ("TEMPLATE", include_str!("../apps/TEMPLATE.toml")),

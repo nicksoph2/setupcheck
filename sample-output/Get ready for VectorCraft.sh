@@ -50,6 +50,7 @@ fail() {
   say 'Start setupcheck again at any time: it checks this computer and carries on from what is still missing.'
   say 'For help, show this file to an AI assistant, or attach it to a report on VectorCraft'\''s Issues page (https://github.com/storytold/vectorcraft/issues):'
   say "$LOG"
+  closing_failed
   close_window
   exit 3
 }
@@ -69,12 +70,151 @@ refresh_path() {
 }
 
 last_check() {
-  '/home/claude/setup-checker/target/release/setupcheck' '/home/claude/setup-checker/apps/vectorcraft.toml' '--check-only' '--source-folder' '/tmp/setupcheck-sample-src' '--out' "$HERE"
+  SETUPCHECK_FROM_SCRIPT=1 '/home/claude/setup-checker/target/release/setupcheck' '/home/claude/setup-checker/apps/vectorcraft.toml' '--check-only' '--source-folder' '/tmp/setupcheck-sample-src' '--out' "$HERE"
+}
+closing_built_now() {
+  [ "${SETUPCHECK_STARTED_BY_CHECKER:-}" = 1 ] && return 0
+  n=0
+  say ''
+  say '------------------------------------------------------------'
+  say 'setupcheck has finished. This computer is ready, and VectorCraft was built in this run.'
+  say ''
+  say 'Where things are:'
+  [ -d '/tmp/setupcheck-sample-src/vectorcraft' ] && say '  VectorCraft'\''s code: /tmp/setupcheck-sample-src/vectorcraft'
+  { [ "$built" = 1 ] || [ -e '/tmp/setupcheck-sample-src/vectorcraft/target/release/vectorcraft' ]; } && say '  The built app: /tmp/setupcheck-sample-src/vectorcraft/target/release/vectorcraft'
+  say '  The results page: /home/claude/setup-checker/sample-output/vectorcraft-setup-check.html'
+  [ -e '/home/claude/setup-checker/sample-output/Message for your AI assistant - VectorCraft.txt' ] && say '  The message for your AI assistant: /home/claude/setup-checker/sample-output/Message for your AI assistant - VectorCraft.txt'
+  say '  The record of this run: '"$LOG"''
+  say ''
+  say 'What to do next:'
+  { [ "$built" = 1 ] || [ -e '/tmp/setupcheck-sample-src/vectorcraft/target/release/vectorcraft' ]; } && { n=$((n + 1)); say "  $n. "'To start VectorCraft again later, open a terminal window and run these lines:'; }
+  { [ "$built" = 1 ] || [ -e '/tmp/setupcheck-sample-src/vectorcraft/target/release/vectorcraft' ]; } && say '       cd "/tmp/setupcheck-sample-src/vectorcraft"'
+  { [ "$built" = 1 ] || [ -e '/tmp/setupcheck-sample-src/vectorcraft/target/release/vectorcraft' ]; } && say '       cargo run --release -p vectorcraft'
+  [ -e '/home/claude/setup-checker/sample-output/Message for your AI assistant - VectorCraft.txt' ] && { n=$((n + 1)); say "  $n. "'To start working on VectorCraft: open your AI assistant (for example Claude Code or Codex), choose this folder to work in: /tmp/setupcheck-sample-src/vectorcraft, and paste in the message from this file: /home/claude/setup-checker/sample-output/Message for your AI assistant - VectorCraft.txt'; }
+  [ -d '/tmp/setupcheck-sample-src/vectorcraft' ] && [ ! -e '/home/claude/setup-checker/sample-output/Message for your AI assistant - VectorCraft.txt' ] && { n=$((n + 1)); say "  $n. "'To start working on VectorCraft: open your AI assistant (for example Claude Code or Codex) and choose this folder to work in: /tmp/setupcheck-sample-src/vectorcraft'; }
+  [ -d '/tmp/setupcheck-sample-src/vectorcraft' ] && { n=$((n + 1)); say "  $n. "'Pick something to work on from VectorCraft'\''s list of problems: https://github.com/storytold/vectorcraft/issues'; }
+  [ -d '/tmp/setupcheck-sample-src/vectorcraft' ] && { n=$((n + 1)); say "  $n. "'Read VectorCraft'\''s guide for contributors first: https://github.com/storytold/vectorcraft/blob/main/AGENTS.md'; }
+  { n=$((n + 1)); say "  $n. "'The results page says all of this again.'; }
+  say '------------------------------------------------------------'
+  return 0
+}
+closing_ready() {
+  [ "${SETUPCHECK_STARTED_BY_CHECKER:-}" = 1 ] && return 0
+  n=0
+  say ''
+  say '------------------------------------------------------------'
+  say 'setupcheck has finished. This computer has everything VectorCraft needs.'
+  say ''
+  say 'Where things are:'
+  [ -d '/tmp/setupcheck-sample-src/vectorcraft' ] && say '  VectorCraft'\''s code: /tmp/setupcheck-sample-src/vectorcraft'
+  { [ "$built" = 1 ] || [ -e '/tmp/setupcheck-sample-src/vectorcraft/target/release/vectorcraft' ]; } && say '  The built app: /tmp/setupcheck-sample-src/vectorcraft/target/release/vectorcraft'
+  say '  The results page: /home/claude/setup-checker/sample-output/vectorcraft-setup-check.html'
+  [ -e '/home/claude/setup-checker/sample-output/Message for your AI assistant - VectorCraft.txt' ] && say '  The message for your AI assistant: /home/claude/setup-checker/sample-output/Message for your AI assistant - VectorCraft.txt'
+  say '  The record of this run: '"$LOG"''
+  say ''
+  say 'What to do next:'
+  { [ "$built" = 1 ] || [ -e '/tmp/setupcheck-sample-src/vectorcraft/target/release/vectorcraft' ]; } && { n=$((n + 1)); say "  $n. "'To start VectorCraft again later, open a terminal window and run these lines:'; }
+  { [ "$built" = 1 ] || [ -e '/tmp/setupcheck-sample-src/vectorcraft/target/release/vectorcraft' ]; } && say '       cd "/tmp/setupcheck-sample-src/vectorcraft"'
+  { [ "$built" = 1 ] || [ -e '/tmp/setupcheck-sample-src/vectorcraft/target/release/vectorcraft' ]; } && say '       cargo run --release -p vectorcraft'
+  [ -e '/home/claude/setup-checker/sample-output/Message for your AI assistant - VectorCraft.txt' ] && { n=$((n + 1)); say "  $n. "'To start working on VectorCraft: open your AI assistant (for example Claude Code or Codex), choose this folder to work in: /tmp/setupcheck-sample-src/vectorcraft, and paste in the message from this file: /home/claude/setup-checker/sample-output/Message for your AI assistant - VectorCraft.txt'; }
+  [ -d '/tmp/setupcheck-sample-src/vectorcraft' ] && [ ! -e '/home/claude/setup-checker/sample-output/Message for your AI assistant - VectorCraft.txt' ] && { n=$((n + 1)); say "  $n. "'To start working on VectorCraft: open your AI assistant (for example Claude Code or Codex) and choose this folder to work in: /tmp/setupcheck-sample-src/vectorcraft'; }
+  [ -d '/tmp/setupcheck-sample-src/vectorcraft' ] && { n=$((n + 1)); say "  $n. "'Pick something to work on from VectorCraft'\''s list of problems: https://github.com/storytold/vectorcraft/issues'; }
+  [ -d '/tmp/setupcheck-sample-src/vectorcraft' ] && { n=$((n + 1)); say "  $n. "'Read VectorCraft'\''s guide for contributors first: https://github.com/storytold/vectorcraft/blob/main/AGENTS.md'; }
+  { n=$((n + 1)); say "  $n. "'The results page says all of this again.'; }
+  say '------------------------------------------------------------'
+  return 0
+}
+closing_things_to_do() {
+  [ "${SETUPCHECK_STARTED_BY_CHECKER:-}" = 1 ] && return 0
+  n=0
+  say ''
+  say '------------------------------------------------------------'
+  say 'setupcheck has finished. This computer still needs some things before VectorCraft can be built.'
+  say ''
+  say 'Where things are:'
+  [ -d '/tmp/setupcheck-sample-src/vectorcraft' ] && say '  VectorCraft'\''s code: /tmp/setupcheck-sample-src/vectorcraft'
+  { [ "$built" = 1 ] || [ -e '/tmp/setupcheck-sample-src/vectorcraft/target/release/vectorcraft' ]; } && say '  The built app: /tmp/setupcheck-sample-src/vectorcraft/target/release/vectorcraft'
+  say '  The results page: /home/claude/setup-checker/sample-output/vectorcraft-setup-check.html'
+  [ -e '/home/claude/setup-checker/sample-output/Message for your AI assistant - VectorCraft.txt' ] && say '  The message for your AI assistant: /home/claude/setup-checker/sample-output/Message for your AI assistant - VectorCraft.txt'
+  say '  The record of this run: '"$LOG"''
+  say ''
+  say 'What to do next:'
+  { n=$((n + 1)); say "  $n. "'When you are ready, start setupcheck again. It carries on from what is still missing. Copy this command into a terminal window:'; }
+  say '       /home/claude/setup-checker/target/release/setupcheck /home/claude/setup-checker/apps/vectorcraft.toml --source-folder /tmp/setupcheck-sample-src'
+  { n=$((n + 1)); say "  $n. "'The results page lists what is still needed, and how to do each thing by hand.'; }
+  say '------------------------------------------------------------'
+  return 0
+}
+closing_nodownload() {
+  [ "${SETUPCHECK_STARTED_BY_CHECKER:-}" = 1 ] && return 0
+  n=0
+  say ''
+  say '------------------------------------------------------------'
+  say 'setupcheck has finished. The steps stopped because you chose not to download VectorCraft'\''s code.'
+  say ''
+  say 'Where things are:'
+  [ -d '/tmp/setupcheck-sample-src/vectorcraft' ] && say '  VectorCraft'\''s code: /tmp/setupcheck-sample-src/vectorcraft'
+  { [ "$built" = 1 ] || [ -e '/tmp/setupcheck-sample-src/vectorcraft/target/release/vectorcraft' ]; } && say '  The built app: /tmp/setupcheck-sample-src/vectorcraft/target/release/vectorcraft'
+  say '  The results page: /home/claude/setup-checker/sample-output/vectorcraft-setup-check.html'
+  [ -e '/home/claude/setup-checker/sample-output/Message for your AI assistant - VectorCraft.txt' ] && say '  The message for your AI assistant: /home/claude/setup-checker/sample-output/Message for your AI assistant - VectorCraft.txt'
+  say '  The record of this run: '"$LOG"''
+  say ''
+  say 'What to do next:'
+  { n=$((n + 1)); say "  $n. "'When you are ready, start setupcheck again. It carries on from what is still missing. Copy this command into a terminal window:'; }
+  say '       /home/claude/setup-checker/target/release/setupcheck /home/claude/setup-checker/apps/vectorcraft.toml --source-folder /tmp/setupcheck-sample-src'
+  { n=$((n + 1)); say "  $n. "'The results page lists what is still needed, and how to do each thing by hand.'; }
+  say '------------------------------------------------------------'
+  return 0
+}
+closing_failed() {
+  [ "${SETUPCHECK_STARTED_BY_CHECKER:-}" = 1 ] && return 0
+  n=0
+  say ''
+  say '------------------------------------------------------------'
+  say 'setupcheck has finished. A step did not work, so the steps stopped there (the message above says which).'
+  say ''
+  say 'Where things are:'
+  [ -d '/tmp/setupcheck-sample-src/vectorcraft' ] && say '  VectorCraft'\''s code: /tmp/setupcheck-sample-src/vectorcraft'
+  { [ "$built" = 1 ] || [ -e '/tmp/setupcheck-sample-src/vectorcraft/target/release/vectorcraft' ]; } && say '  The built app: /tmp/setupcheck-sample-src/vectorcraft/target/release/vectorcraft'
+  say '  The results page: /home/claude/setup-checker/sample-output/vectorcraft-setup-check.html'
+  [ -e '/home/claude/setup-checker/sample-output/Message for your AI assistant - VectorCraft.txt' ] && say '  The message for your AI assistant: /home/claude/setup-checker/sample-output/Message for your AI assistant - VectorCraft.txt'
+  say '  The record of this run: '"$LOG"''
+  say ''
+  say 'What to do next:'
+  { n=$((n + 1)); say "  $n. "'When you are ready, start setupcheck again. It carries on from what is still missing. Copy this command into a terminal window:'; }
+  say '       /home/claude/setup-checker/target/release/setupcheck /home/claude/setup-checker/apps/vectorcraft.toml --source-folder /tmp/setupcheck-sample-src'
+  { n=$((n + 1)); say "  $n. "'The results page lists what is still needed, and how to do each thing by hand.'; }
+  say '------------------------------------------------------------'
+  return 0
+}
+closing_disk_too_low() {
+  [ "${SETUPCHECK_STARTED_BY_CHECKER:-}" = 1 ] && return 0
+  n=0
+  say ''
+  say '------------------------------------------------------------'
+  say 'setupcheck has finished. There is not enough disk space to start, so nothing was changed.'
+  say ''
+  say 'Where things are:'
+  [ -d '/tmp/setupcheck-sample-src/vectorcraft' ] && say '  VectorCraft'\''s code: /tmp/setupcheck-sample-src/vectorcraft'
+  { [ "$built" = 1 ] || [ -e '/tmp/setupcheck-sample-src/vectorcraft/target/release/vectorcraft' ]; } && say '  The built app: /tmp/setupcheck-sample-src/vectorcraft/target/release/vectorcraft'
+  say '  The results page: /home/claude/setup-checker/sample-output/vectorcraft-setup-check.html'
+  [ -e '/home/claude/setup-checker/sample-output/Message for your AI assistant - VectorCraft.txt' ] && say '  The message for your AI assistant: /home/claude/setup-checker/sample-output/Message for your AI assistant - VectorCraft.txt'
+  say '  The record of this run: '"$LOG"''
+  say ''
+  say 'What to do next:'
+  { n=$((n + 1)); say "  $n. "'Free up space: empty the bin (the Trash on a Mac, the Recycle Bin on Windows) and remove large files you no longer need, such as old downloads or videos.'; }
+  { n=$((n + 1)); say "  $n. "'Or choose a folder on a drive with more room: start setupcheck again and choose that folder when it asks.'; }
+  { n=$((n + 1)); say "  $n. "'On a virtual machine: give it a bigger disk in the virtual machine program'\''s settings (that program'\''s help says how to make the system use the new space).'; }
+  { n=$((n + 1)); say "  $n. "'When you are ready, start setupcheck again. It carries on from what is still missing. Copy this command into a terminal window:'; }
+  say '       /home/claude/setup-checker/target/release/setupcheck /home/claude/setup-checker/apps/vectorcraft.toml --source-folder /tmp/setupcheck-sample-src'
+  say '------------------------------------------------------------'
+  return 0
 }
 stop_here() {
   # The person chose not to download the code: not a failed step.
   say 'The code was not downloaded. VectorCraft cannot be built without it. When you are ready, start setupcheck again: it carries on from here.'
   last_check
+  closing_nodownload
   close_window
   exit 4
 }
@@ -88,7 +228,7 @@ say '  1. Signing in to GitHub'
 say '  2. Refreshing the list of programs this computer can install'
 say '  3. Installing System libraries'
 say '  4. Making your own public copy of VectorCraft on GitHub and downloading its code'
-say '  5. Building VectorCraft'
+say '  5. Building VectorCraft (the longest step: from about 5 minutes to more than an hour)'
 say 'Some steps ask for your computer'\''s own password. Nothing shows on the screen while you type it; that is normal. Type it and press Enter.'
 say 'Some steps take a long time and print many lines. That is normal.'
 room_figures
@@ -99,6 +239,7 @@ if [ "$level" = 2 ]; then
   say '  2. Or choose a folder on a drive with more room: start setupcheck again and choose that folder when it asks.'
   say '  3. On a virtual machine: give it a bigger disk in the virtual machine program'\''s settings (that program'\''s help says how to make the system use the new space).'
   say 'Then start this script again.'
+  closing_disk_too_low
   close_window
   exit 5
 fi
@@ -171,18 +312,14 @@ say 'Step 5 of 5: building VectorCraft'
 say 'What it is: Building turns VectorCraft'\''s code into a program on this computer.'
 say 'Why: Without a build that works, you cannot try VectorCraft or check that your changes work.'
 say 'It takes from about 5 minutes to more than an hour.'
-say 'What is normal: It downloads the app'\''s Rust packages and builds the app on this computer. A first build can take a long time: from about 5 minutes to more than an hour, depending on the app and the computer. The computer may be busy and its fan loud. Many lines starting with "Compiling" scroll past. Lines starting with "warning" are normal. It asks no questions.'
-read -r -p 'Build VectorCraft now? It can take from about 5 minutes to more than an hour. Type yes and press Enter to build, or just press Enter to leave it for later: ' build < /dev/tty
-case "$build" in
-  yes|y|YES|Yes)
-    start=$SECONDS
-    ( cd '/tmp/setupcheck-sample-src/vectorcraft' && 'cargo' 'build' '--release' '-p' 'vectorcraft' ) || fail 5 'building VectorCraft'
-    built=1
-    mins=$(( (SECONDS - start) / 60 ))
-    say "The build worked. It took about $mins minutes."
-    ;;
-  *) say 'The build was left for later.' ;;
-esac
+say 'This is the longest step. It can take from about 5 minutes to more than an hour, depending on the app and the computer.'
+say 'The computer may be busy and its fan loud, and many lines scroll past (lines starting with "warning" are normal).'
+say 'There is nothing to do but leave this window open until it finishes.'
+start=$SECONDS
+( cd '/tmp/setupcheck-sample-src/vectorcraft' && 'cargo' 'build' '--release' '-p' 'vectorcraft' ) || fail 5 'building VectorCraft'
+built=1
+mins=$(( (SECONDS - start) / 60 ))
+say "The build worked. It took about $mins minutes."
 refresh_path
 
 say ''
@@ -198,6 +335,8 @@ if [ "$built" = 1 ]; then
       ( cd '/tmp/setupcheck-sample-src/vectorcraft' && 'cargo' 'run' '--release' '-p' 'vectorcraft' ) || { say 'VectorCraft stopped with an error. For help, show this file to an AI assistant, or attach it to a report on VectorCraft'\''s Issues page (https://github.com/storytold/vectorcraft/issues):'; say "$LOG"; } ;;
   esac
 fi
+if [ "$result" = 0 ] && [ "$built" = 1 ]; then closing_built_now; elif [ "$result" = 0 ]; then closing_ready; else closing_things_to_do; fi
 close_window
+if [ "$built" = 1 ]; then exit $((result + 20)); fi
 exit $result
 }

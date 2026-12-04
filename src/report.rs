@@ -228,9 +228,31 @@ pub struct Report {
     pub disk_low: Option<String>,
     /// True when it is below the lower floor: then nothing is offered to start.
     pub disk_too_low: bool,
+    /// The full path of the results page, once it is saved.
+    pub results_page: Option<String>,
+    /// The full path of the JSON results, once they are saved.
+    pub results_json: Option<String>,
+    /// The ready-made message for the person's AI assistant, once the app's code
+    /// is downloaded (see `prompt.rs`).
+    pub assistant_message: Option<String>,
+    /// Where that message is saved as a text file, beside the results.
+    pub assistant_message_file: Option<String>,
+    /// When the computer is ready: where the app's code, the built app and the
+    /// results page are (each with its full path).
+    pub where_things_are: Vec<Place>,
+    /// When the computer is ready: what to do next, as numbered steps (a command
+    /// to type is on the lines after its step).
+    pub what_to_do_next: Vec<String>,
     /// The "get ready" script for this computer, when the results were saved.
     pub script: Option<ScriptInfo>,
     pub groups: Vec<Group>,
+}
+
+/// One place on this computer, for "Where things are".
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Place {
+    pub what: String,
+    pub path: String,
 }
 
 /// Starting the app after a build that worked.

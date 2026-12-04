@@ -1,7 +1,7 @@
 {
   "results_format": 1,
   "checker_version": "0.0.1-alpha",
-  "checked_at": "2026-12-04T16:26:19Z",
+  "checked_at": "2026-12-04T16:59:00Z",
   "ready": false,
   "headline": "1 thing to fix",
   "counts": {
@@ -136,6 +136,12 @@
   "disk_gb": null,
   "disk_low": null,
   "disk_too_low": false,
+  "results_page": "/home/claude/setup-checker/sample-output/solidcraft-setup-check.html",
+  "results_json": "/home/claude/setup-checker/sample-output/solidcraft-setup-check.json",
+  "assistant_message": null,
+  "assistant_message_file": "/home/claude/setup-checker/sample-output/Message for your AI assistant - SolidCraft.txt",
+  "where_things_are": [],
+  "what_to_do_next": [],
   "script": {
     "status": "script",
     "file_name": "Get ready for SolidCraft.sh",
@@ -184,7 +190,7 @@
         "what": "Building turns SolidCraft's code into a program on this computer.",
         "why": "Without a build that works, you cannot try SolidCraft or check that your changes work.",
         "how_long": "from about 5 minutes to more than an hour",
-        "asks": "Whether to build now: yes or no. Building can take a long time.",
+        "asks": "Nothing. Leave the window open until it finishes.",
         "command": "cd \"/tmp/setupcheck-sample-src/solidcraft\"\ncargo build --release -p solidcraft"
       }
     ],

@@ -255,6 +255,54 @@ pub fn render(report: &Report) -> String {
     }
     h.push_str("</header>\n");
 
+    // The ready-made message for the person's AI assistant.
+    match &report.assistant_message {
+        Some(m) => {
+            h.push_str("<div class=\"box\" id=\"assistant\">\n<p class=\"label\">A message to give your AI assistant</p>\n");
+            h.push_str("<p>Copy this whole message with the Copy button, open your AI assistant (for example Claude Code or Codex) in the folder with the app's code, paste it in, and fill in the last line. It tells the assistant everything it needs to start.</p>\n");
+            h.push_str(&cmd_block(m.trim_end()));
+            if let Some(f) = &report.assistant_message_file {
+                h.push_str(&format!(
+                    "<p>The same message is saved in the file <code>{}</code></p>\n",
+                    escape(f)
+                ));
+            }
+            h.push_str("</div>\n");
+        }
+        None => h.push_str("<p class=\"muted\">A message to give your AI assistant will appear here once the app's code is downloaded.</p>\n"),
+    }
+
+    // When the computer is ready: the same "Where things are" and "What to do
+    // next" as the end of the window.
+    if !report.where_things_are.is_empty() || !report.what_to_do_next.is_empty() {
+        h.push_str("<div class=\"box\" id=\"done\">\n");
+        if !report.where_things_are.is_empty() {
+            h.push_str("<p class=\"label\">Where things are</p><ul>\n");
+            for p in &report.where_things_are {
+                h.push_str(&format!(
+                    "<li>{}: <code>{}</code></li>\n",
+                    escape(&p.what),
+                    escape(&p.path)
+                ));
+            }
+            h.push_str("</ul>\n");
+        }
+        if !report.what_to_do_next.is_empty() {
+            h.push_str("<p class=\"label\">What to do next</p><ol>\n");
+            for step in &report.what_to_do_next {
+                let mut lines = step.lines();
+                h.push_str(&format!("<li>{}", escape(lines.next().unwrap_or(""))));
+                let rest: Vec<&str> = lines.collect();
+                if !rest.is_empty() {
+                    h.push_str(&cmd_block(&rest.join("\n")));
+                }
+                h.push_str("</li>\n");
+            }
+            h.push_str("</ol>\n");
+        }
+        h.push_str("</div>\n");
+    }
+
     // 1. Get this computer ready.
     h.push_str("<h2 id=\"ready\">1. Get this computer ready</h2>\n");
     let paste_guide = || {
@@ -272,7 +320,7 @@ pub fn render(report: &Report) -> String {
     match script.map(|s| s.status.as_str()) {
         Some("script") => {
             let sc = script.unwrap_or_else(|| unreachable!());
-            h.push_str("<p>If you typed no when setupcheck offered to get this computer ready in its own window, or you want to do it later, this is how to start the same steps. setupcheck has made a script that does every step in section 2 for you, in order. It lists them, asks you once before it starts, then runs straight through. It asks you for things only you can give: your password, your name and email, and whether to build the app at the end.</p>\n");
+            h.push_str("<p>If you typed no when setupcheck offered to get this computer ready in its own window, or you want to do it later, this is how to start the same steps. setupcheck has made a script that does every step in section 2 for you, in order. It lists them, asks you once before it starts, then runs straight through. It asks you only for what you can give: your password, your name and email, the GitHub sign-in in your web browser, whether to download the app's code (after saying how big it is), and at the very end whether to start the app.</p>\n");
             h.push_str(&format!(
                 "<p><strong>The script:</strong> {}<br><strong>Where it is:</strong> <code>{}</code></p>\n",
                 escape(&sc.file_name.clone().unwrap_or_default()),

@@ -330,6 +330,12 @@ pub fn run_checks(sys: &dyn System, app: &AppFile, opts: &Options) -> Report {
             .filter(|r| !r.unknown && r.status != Status::Ready)
             .map(|r| r.figures()),
         disk_too_low: !room.unknown && room.status == Status::Missing,
+        results_page: None,
+        results_json: None,
+        assistant_message: None,
+        assistant_message_file: None,
+        where_things_are: Vec::new(),
+        what_to_do_next: Vec::new(),
         script: None,
         how_to_paste: how_to_paste(os),
         next_steps: next_steps(&groups, os),

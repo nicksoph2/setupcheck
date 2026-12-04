@@ -115,8 +115,7 @@ pub fn plan(report: &Report) -> Plan {
                             format!("building {}", report.app.name),
                             shown,
                             how_long(cmd.installer),
-                            "Whether to build now: yes or no. Building can take a long time."
-                                .into(),
+                            "Nothing. Leave the window open until it finishes.".into(),
                         ),
                         action: Action::Build(cmd.clone()),
                     });
@@ -303,7 +302,7 @@ pub fn plan(report: &Report) -> Plan {
                     what: format!("Building turns {}'s code into a program on this computer.", report.app.name),
                     why: format!("Without a build that works, you cannot try {} or check that your changes work.", report.app.name),
                     how_long: how_long(Installer::CargoBuild).into(),
-                    asks: "Whether to build now: yes or no. Building can take a long time.".into(),
+                    asks: "Nothing. Leave the window open until it finishes.".into(),
                     command: shown,
                 },
                 action: Action::Build(cmd.clone()),
@@ -430,6 +429,10 @@ fn rerun_words(report: &Report) -> Vec<String> {
 /// start question again, and leave the window's last line to the checker.
 pub const STARTED_BY_CHECKER: &str = "SETUPCHECK_STARTED_BY_CHECKER";
 
+/// The fixed setting the script gives the check it runs at its end (either way it
+/// was started): that check offers nothing and leaves the last lines to the script.
+pub const FROM_SCRIPT: &str = "SETUPCHECK_FROM_SCRIPT";
+
 /// The numbered list of steps, what the script cannot do, and what is normal:
 /// the same lines in the script and in the checker's own window.
 pub fn step_list_lines(plan: &Plan, os: OsKind) -> Vec<String> {
@@ -438,7 +441,16 @@ pub fn step_list_lines(plan: &Plan, os: OsKind) -> Vec<String> {
         plan.steps.len()
     )];
     for st in &plan.steps {
-        v.push(format!("  {}. {}", st.info.number, capital(&st.info.title)));
+        if matches!(st.action, Action::Build(_)) {
+            v.push(format!(
+                "  {}. {} (the longest step: {})",
+                st.info.number,
+                capital(&st.info.title),
+                st.info.how_long
+            ));
+        } else {
+            v.push(format!("  {}. {}", st.info.number, capital(&st.info.title)));
+        }
     }
     if !plan.not_done.is_empty() {
         v.push("It cannot do these; do them by hand (the results page explains how):".into());
@@ -522,7 +534,7 @@ fn render_bash(report: &Report, plan: &Plan, os: OsKind) -> Result<String, Strin
     let (kept, again, help) = stop_words(report);
     s.push_str(&room_functions_bash(report)?);
     s.push_str(&format!(
-        "fail() {{\n  say ''\n  say \"Step $1 did not work: $2.\"\n  say {}\n{}  say {}\n  say {}\n  say \"$LOG\"\n  close_window\n  exit 3\n}}\n",
+        "fail() {{\n  say ''\n  say \"Step $1 did not work: $2.\"\n  say {}\n{}  say {}\n  say {}\n  say \"$LOG\"\n  closing_failed\n  close_window\n  exit 3\n}}\n",
         q(&kept)?,
         disk_finding_bash()?,
         q(&again)?,
@@ -531,9 +543,10 @@ fn render_bash(report: &Report, plan: &Plan, os: OsKind) -> Result<String, Strin
     s.push_str("refresh_path() {\n  # Make tools installed just now usable in this same run.\n  [ -f \"$HOME/.cargo/env\" ] && . \"$HOME/.cargo/env\"\n  for d in \"$HOME/.cargo/bin\" /opt/homebrew/bin /usr/local/bin; do\n    case \":$PATH:\" in *\":$d:\"*) ;; *) [ -d \"$d\" ] && PATH=\"$d:$PATH\" ;; esac\n  done\n  if command -v brew > /dev/null 2>&1; then\n    eval \"$(brew shellenv)\"\n    r=\"$(brew --prefix rustup 2>/dev/null)/bin\"\n    [ -d \"$r\" ] && PATH=\"$r:$PATH\"\n  fi\n  export PATH\n  hash -r\n}\n\n");
     let words: Result<Vec<String>, String> = rerun_words(report).iter().map(|w| q(w)).collect();
     let again = format!("{} '--out' \"$HERE\"", words?.join(" "));
-    s.push_str(&format!("last_check() {{\n  {again}\n}}\n"));
+    s.push_str(&format!("last_check() {{\n  {FROM_SCRIPT}=1 {again}\n}}\n"));
+    s.push_str(&closing_functions_bash(report)?);
     s.push_str(&format!(
-        "stop_here() {{\n  # The person chose not to download the code: not a failed step.\n  say {}\n  last_check\n  close_window\n  exit 4\n}}\n",
+        "stop_here() {{\n  # The person chose not to download the code: not a failed step.\n  say {}\n  last_check\n  closing_nodownload\n  close_window\n  exit 4\n}}\n",
         q(&download_no_words(app))?
     ));
     s.push_str("gb_text() { awk -v b=\"$1\" 'BEGIN { g = b / 1e9; if (g < 10) printf \"%.1f GB\", g; else printf \"%.0f GB\", g }'; }\n");
@@ -618,19 +631,18 @@ fn render_bash(report: &Report, plan: &Plan, os: OsKind) -> Result<String, Strin
                 ));
             }
             Action::Build(cmd) => {
-                say(&mut s, &format!("What is normal: {}", cmd.what_happens))?;
+                // An ordinary last step: the person agreed to it with the one Enter.
+                for line in before_build_lines() {
+                    say(&mut s, &line)?;
+                }
                 let folder = q(cmd.run_in.as_deref().unwrap_or("."))?;
+                s.push_str("start=$SECONDS\n");
                 s.push_str(&format!(
-                    "read -r -p {} build < /dev/tty\n",
-                    q(&format!("Build {app} now? It can take from about 5 minutes to more than an hour. Type yes and press Enter to build, or just press Enter to leave it for later: "))?
-                ));
-                s.push_str("case \"$build\" in\n  yes|y|YES|Yes)\n    start=$SECONDS\n");
-                s.push_str(&format!(
-                    "    ( cd {folder} && {} ) || fail {n} {title}\n",
+                    "( cd {folder} && {} ) || fail {n} {title}\n",
                     bash_command_bare(cmd)?
                 ));
-                s.push_str("    built=1\n    mins=$(( (SECONDS - start) / 60 ))\n");
-                s.push_str(&format!("    say \"The build worked. It took about $mins minutes.\"\n    ;;\n  *) say {} ;;\nesac\n", q("The build was left for later.")?));
+                s.push_str("built=1\nmins=$(( (SECONDS - start) / 60 ))\n");
+                s.push_str("say \"The build worked. It took about $mins minutes.\"\n");
             }
         }
         s.push_str("refresh_path\n\n");
@@ -639,8 +651,22 @@ fn render_bash(report: &Report, plan: &Plan, os: OsKind) -> Result<String, Strin
     say(&mut s, "All steps are done. setupcheck now checks this computer again, so you can see the new result.")?;
     s.push_str("last_check\nresult=$?\n");
     s.push_str(&start_offer_bash(report, plan)?);
-    s.push_str("close_window\nexit $result\n}\n");
+    s.push_str("if [ \"$result\" = 0 ] && [ \"$built\" = 1 ]; then closing_built_now; elif [ \"$result\" = 0 ]; then closing_ready; else closing_things_to_do; fi\n");
+    // 20 is added to the exit code when the app was built in this run, so that
+    // setupcheck (when it started the script) knows.
+    s.push_str(
+        "close_window\nif [ \"$built\" = 1 ]; then exit $((result + 20)); fi\nexit $result\n}\n",
+    );
     Ok(s)
+}
+
+/// What is said just before the build, which runs without a question.
+pub fn before_build_lines() -> Vec<String> {
+    vec![
+        format!("This is the longest step. It can take {}, depending on the app and the computer.", how_long(Installer::CargoBuild)),
+        "The computer may be busy and its fan loud, and many lines scroll past (lines starting with \"warning\" are normal).".into(),
+        "There is nothing to do but leave this window open until it finishes.".into(),
+    ]
 }
 
 /// What is said before the download, in order. `free` and `size` are the figures
@@ -828,6 +854,146 @@ fn download_check_ps(report: &Report, cmd: &InstallCommand) -> Result<String, St
     Ok(s)
 }
 
+// ---------------------------------------------------------------- closing block
+
+use crate::closing::{Ending, When};
+
+const SCRIPT_ENDINGS: [(Ending, &str, &str); 6] = [
+    (
+        Ending::BuiltNow,
+        "closing_built_now",
+        "Show-ClosingBuiltNow",
+    ),
+    (Ending::Ready, "closing_ready", "Show-ClosingReady"),
+    (
+        Ending::ThingsToDo,
+        "closing_things_to_do",
+        "Show-ClosingThingsToDo",
+    ),
+    (
+        Ending::NoDownload,
+        "closing_nodownload",
+        "Show-ClosingNoDownload",
+    ),
+    (
+        Ending::StepFailed,
+        "closing_failed",
+        "Show-ClosingStepFailed",
+    ),
+    (
+        Ending::DiskTooLow,
+        "closing_disk_too_low",
+        "Show-ClosingDiskTooLow",
+    ),
+];
+
+/// One bash function per ending, printing the closing block (the same lines
+/// setupcheck prints). Nothing is printed when setupcheck started the script:
+/// setupcheck prints the block itself, last.
+fn closing_functions_bash(report: &Report) -> Result<String, String> {
+    let q = bash_quote;
+    let code = crate::closing::code_folder(report);
+    let app = crate::closing::built_app_path(report);
+    let message = report.assistant_message_file.clone();
+    let mut s = String::new();
+    for (ending, name, _) in SCRIPT_ENDINGS {
+        s.push_str(&format!(
+            "{name}() {{\n  [ \"${{{STARTED_BY_CHECKER}:-}}\" = 1 ] && return 0\n  n=0\n"
+        ));
+        for l in crate::closing::block(report, ending, Some(crate::closing::LOG_MARKER)) {
+            let text = q(&l.text)?.replace(crate::closing::LOG_MARKER, "'\"$LOG\"'");
+            let cond = match l.when {
+                When::Always => String::new(),
+                When::CodeThere => match &code {
+                    Some(c) => format!("[ -d {} ] && ", q(c)?),
+                    None => continue,
+                },
+                When::AppBuilt => match &app {
+                    Some((p, true)) => format!("{{ [ \"$built\" = 1 ] || [ -e {} ]; }} && ", q(p)?),
+                    _ => "[ \"$built\" = 1 ] && ".into(),
+                },
+                When::MessageThere => match &message {
+                    Some(m) => format!("[ -e {} ] && ", q(m)?),
+                    None => continue,
+                },
+                When::CodeWithoutMessage => match (&code, &message) {
+                    (Some(c), Some(m)) => format!("[ -d {} ] && [ ! -e {} ] && ", q(c)?, q(m)?),
+                    (Some(c), None) => format!("[ -d {} ] && ", q(c)?),
+                    _ => continue,
+                },
+            };
+            if l.numbered {
+                s.push_str(&format!(
+                    "  {cond}{{ n=$((n + 1)); say \"  $n. \"{text}; }}\n"
+                ));
+            } else {
+                s.push_str(&format!("  {cond}say {text}\n"));
+            }
+        }
+        s.push_str("  return 0\n}\n");
+    }
+    Ok(s)
+}
+
+fn closing_functions_ps(report: &Report) -> Result<String, String> {
+    let q = ps_quote;
+    let code = crate::closing::code_folder(report);
+    let app = crate::closing::built_app_path(report);
+    let message = report.assistant_message_file.clone();
+    let mut s = String::new();
+    for (ending, _, name) in SCRIPT_ENDINGS {
+        s.push_str(&format!(
+            "function {name} {{\n  if ($env:{STARTED_BY_CHECKER} -eq '1') {{ return }}\n  $n = 0\n"
+        ));
+        for l in crate::closing::block(report, ending, Some(crate::closing::LOG_MARKER)) {
+            let text = format!(
+                "({})",
+                q(&l.text)?.replace(crate::closing::LOG_MARKER, "' + $Log + '")
+            );
+            let cond = match l.when {
+                When::Always => None,
+                When::CodeThere => match &code {
+                    Some(c) => Some(format!(
+                        "Test-Path -LiteralPath {} -PathType Container",
+                        q(c)?
+                    )),
+                    None => continue,
+                },
+                When::AppBuilt => match &app {
+                    Some((p, true)) => {
+                        Some(format!("$built -or (Test-Path -LiteralPath {})", q(p)?))
+                    }
+                    _ => Some("$built".into()),
+                },
+                When::MessageThere => match &message {
+                    Some(m) => Some(format!("Test-Path -LiteralPath {}", q(m)?)),
+                    None => continue,
+                },
+                When::CodeWithoutMessage => match (&code, &message) {
+                    (Some(c), Some(m)) => Some(format!(
+                        "(Test-Path -LiteralPath {} -PathType Container) -and -not (Test-Path -LiteralPath {})",
+                        q(c)?,
+                        q(m)?
+                    )),
+                    (Some(c), None) => Some(format!("Test-Path -LiteralPath {} -PathType Container", q(c)?)),
+                    _ => continue,
+                },
+            };
+            let body = if l.numbered {
+                format!("$n++; Write-Host ('  ' + $n + '. ' + {text})")
+            } else {
+                format!("Write-Host {text}")
+            };
+            match cond {
+                Some(c) => s.push_str(&format!("  if ({c}) {{ {body} }}\n")),
+                None => s.push_str(&format!("  {body}\n")),
+            }
+        }
+        s.push_str("}\n");
+    }
+    Ok(s)
+}
+
 // ---------------------------------------------------------------- disk room
 
 const FIG: &str = "@@FIGURES@@";
@@ -946,7 +1112,7 @@ fn room_at_start_bash() -> Result<String, String> {
     for line in too_little_room_lines(FIG, "Then start this script again.") {
         s.push_str(&format!("  say {}\n", fill_fig_bash(&line)?));
     }
-    s.push_str("  close_window\n  exit 5\nfi\n");
+    s.push_str("  closing_disk_too_low\n  close_window\n  exit 5\nfi\n");
     s.push_str(&format!(
         "if [ \"$level\" = 1 ]; then say {}; fi\n",
         fill_fig_bash(&low_room_warning(FIG))?
@@ -1012,7 +1178,9 @@ fn room_at_start_ps() -> Result<String, String> {
     for line in too_little_room_lines(FIG, "Then start this script again.") {
         s.push_str(&format!("  Write-Host {}\n", fill_fig_ps(&line)?));
     }
-    s.push_str("  Stop-Transcript | Out-Null\n  Close-Window\n  exit 5\n}\n");
+    s.push_str(
+        "  Show-ClosingDiskTooLow\n  Stop-Transcript | Out-Null\n  Close-Window\n  exit 5\n}\n",
+    );
     s.push_str(&format!(
         "if ($script:level -eq 1) {{ Write-Host {} }}\n",
         fill_fig_ps(&low_room_warning(FIG))?
@@ -1211,7 +1379,7 @@ fn render_powershell(report: &Report, plan: &Plan) -> Result<String, String> {
     let (kept, again, help) = stop_words(report);
     s.push_str(&room_functions_ps(report)?);
     s.push_str(&format!(
-        "function Stop-Failed($n, $title) {{\n  Write-Host ''\n  Write-Host \"Step $n did not work: $title.\"\n  Write-Host {}\n{}  Write-Host {}\n  Write-Host {}\n  Write-Host $Log\n  Stop-Transcript | Out-Null\n  Close-Window\n  exit 3\n}}\n",
+        "function Stop-Failed($n, $title) {{\n  Write-Host ''\n  Write-Host \"Step $n did not work: $title.\"\n  Write-Host {}\n{}  Write-Host {}\n  Write-Host {}\n  Write-Host $Log\n  Show-ClosingStepFailed\n  Stop-Transcript | Out-Null\n  Close-Window\n  exit 3\n}}\n",
         q(&kept)?,
         disk_finding_ps()?,
         q(&again)?,
@@ -1226,12 +1394,13 @@ fn render_powershell(report: &Report, plan: &Plan) -> Result<String, String> {
         line.push("'--out'".into());
         line.push("(Split-Path -Parent $env:SETUPCHECK_SCRIPT)".into());
         s.push_str(&format!(
-            "function Last-Check {{\n  {}\n}}\n",
+            "function Last-Check {{\n  $env:{FROM_SCRIPT} = '1'\n  {}\n  $code = $LASTEXITCODE\n  Remove-Item Env:{FROM_SCRIPT}\n  $global:LASTEXITCODE = $code\n}}\n",
             line.join(" ")
         ));
     }
+    s.push_str(&closing_functions_ps(report)?);
     s.push_str(&format!(
-        "function Stop-Here {{\n  # The person chose not to download the code: not a failed step.\n  Write-Host {}\n  Last-Check\n  Stop-Transcript | Out-Null\n  Close-Window\n  exit 4\n}}\n",
+        "function Stop-Here {{\n  # The person chose not to download the code: not a failed step.\n  Write-Host {}\n  Last-Check\n  Show-ClosingNoDownload\n  Stop-Transcript | Out-Null\n  Close-Window\n  exit 4\n}}\n",
         q(&download_no_words(app))?
     ));
     s.push_str("function Format-GB($b) { $g = $b / 1e9; if ($g -lt 10) { '{0:0.0} GB' -f $g } else { '{0:0} GB' -f $g } }\n");
@@ -1304,23 +1473,21 @@ fn render_powershell(report: &Report, plan: &Plan) -> Result<String, String> {
                 s.push_str(&format!("New-Item -ItemType Directory -Force -Path {folder} | Out-Null\nPush-Location -LiteralPath {folder}\n{}\n$code = $LASTEXITCODE\nPop-Location\nif ($code -ne 0) {{ Stop-Failed {n} {title} }}\n", ps_command(cmd)?));
             }
             Action::Build(cmd) => {
-                say(&mut s, &format!("What is normal: {}", cmd.what_happens))?;
+                // An ordinary last step: the person agreed to it with the one Enter.
+                for line in before_build_lines() {
+                    say(&mut s, &line)?;
+                }
                 let folder = q(cmd.run_in.as_deref().unwrap_or("."))?;
-                s.push_str(&format!(
-                    "$build = Read-Host {}\n",
-                    q(&format!("Build {app} now? It can take from about 5 minutes to more than an hour. Type yes and press Enter to build, or just press Enter to leave it for later"))?
-                ));
-                s.push_str("if ($build -match '^(y|yes)$') {\n  $started = Get-Date\n");
+                s.push_str("$started = Get-Date\n");
                 for (k, v) in &cmd.env {
-                    s.push_str(&format!("  $env:{k} = {}\n", q(v)?));
+                    s.push_str(&format!("$env:{k} = {}\n", q(v)?));
                 }
-                s.push_str(&format!("  Push-Location -LiteralPath {folder}\n  {}\n  $code = $LASTEXITCODE\n  Pop-Location\n", ps_command(cmd)?));
+                s.push_str(&format!("Push-Location -LiteralPath {folder}\n{}\n$code = $LASTEXITCODE\nPop-Location\n", ps_command(cmd)?));
                 for (k, _) in &cmd.env {
-                    s.push_str(&format!("  Remove-Item Env:{k}\n"));
+                    s.push_str(&format!("Remove-Item Env:{k}\n"));
                 }
                 s.push_str(&format!(
-                    "  if ($code -ne 0) {{ Stop-Failed {n} {title} }}\n  $built = $true\n  $mins = [int]((Get-Date) - $started).TotalMinutes\n  Write-Host \"The build worked. It took about $mins minutes.\"\n}} else {{ Write-Host {} }}\n",
-                    q("The build was left for later.")?
+                    "if ($code -ne 0) {{ Stop-Failed {n} {title} }}\n$built = $true\n$mins = [int]((Get-Date) - $started).TotalMinutes\nWrite-Host \"The build worked. It took about $mins minutes.\"\n"
                 ));
             }
         }
@@ -1330,7 +1497,9 @@ fn render_powershell(report: &Report, plan: &Plan) -> Result<String, String> {
     say(&mut s, "All steps are done. setupcheck now checks this computer again, so you can see the new result.")?;
     s.push_str("Last-Check\n$result = $LASTEXITCODE\n");
     s.push_str(&start_offer_ps(report, plan)?);
-    s.push_str("Stop-Transcript | Out-Null\nClose-Window\nexit $result\n");
+    s.push_str("if ($result -eq 0 -and $built) { Show-ClosingBuiltNow } elseif ($result -eq 0) { Show-ClosingReady } else { Show-ClosingThingsToDo }\n");
+    // 20 is added to the exit code when the app was built in this run.
+    s.push_str("Stop-Transcript | Out-Null\nClose-Window\nif ($built) { exit ($result + 20) }\nexit $result\n");
     Ok(s.replace("\r\n", "\n").replace('\n', "\r\n"))
 }
 
@@ -1491,10 +1660,10 @@ mod tests {
             }
             if os == OsKind::Windows {
                 assert!(script.contains("if ($built) {"));
-                assert!(script.contains("  $built = $true\n"));
+                assert!(script.contains("\n$built = $true\n"));
             } else {
                 assert!(script.contains("if [ \"$built\" = 1 ]; then"));
-                assert!(script.contains("    built=1\n"));
+                assert!(script.contains("\nbuilt=1\n"));
                 assert_eq!(script.matches("built=1").count(), 1);
             }
         }
@@ -1867,6 +2036,53 @@ mod tests {
     }
 
     #[test]
+    fn the_script_ends_every_way_with_the_closing_block() {
+        for os in [OsKind::Linux, OsKind::Macos, OsKind::Windows] {
+            let folder = if os == OsKind::Windows {
+                "C:\\src"
+            } else {
+                "/src"
+            };
+            let r = report_for(os, folder);
+            let text = render(&r, &plan(&r), os).unwrap().replace("\r\n", "\n");
+            let first = |e| crate::closing::first_line(e, "Demo");
+            for e in [
+                crate::closing::Ending::BuiltNow,
+                crate::closing::Ending::Ready,
+                crate::closing::Ending::ThingsToDo,
+                crate::closing::Ending::NoDownload,
+                crate::closing::Ending::StepFailed,
+                crate::closing::Ending::DiskTooLow,
+            ] {
+                let q = if os == OsKind::Windows {
+                    ps_quote(&first(e)).unwrap()
+                } else {
+                    bash_quote(&first(e)).unwrap()
+                };
+                assert!(text.contains(&q), "{os:?} {e:?}");
+            }
+            if os == OsKind::Windows {
+                assert!(text.contains("  Show-ClosingStepFailed\n  Stop-Transcript | Out-Null\n  Close-Window\n  exit 3"));
+                assert!(text.contains("  Show-ClosingNoDownload\n  Stop-Transcript"));
+                assert!(text.contains("  Show-ClosingDiskTooLow\n  Stop-Transcript"));
+                assert!(text.contains("if ($result -eq 0 -and $built) { Show-ClosingBuiltNow } elseif ($result -eq 0) { Show-ClosingReady } else { Show-ClosingThingsToDo }\nStop-Transcript | Out-Null\nClose-Window\nif ($built) { exit ($result + 20) }"));
+                assert!(text.contains("function Show-ClosingReady {\n  if ($env:SETUPCHECK_STARTED_BY_CHECKER -eq '1') { return }"));
+                assert!(text.contains("$env:SETUPCHECK_FROM_SCRIPT = '1'"));
+            } else {
+                assert!(text.contains("  closing_failed\n  close_window\n  exit 3"));
+                assert!(text.contains("  closing_nodownload\n  close_window\n  exit 4"));
+                assert!(text.contains("  closing_disk_too_low\n  close_window\n  exit 5"));
+                assert!(text.contains("then closing_built_now; elif [ \"$result\" = 0 ]; then closing_ready; else closing_things_to_do; fi\nclose_window\n"));
+                assert!(text.contains("closing_ready() {\n  [ \"${SETUPCHECK_STARTED_BY_CHECKER:-}\" = 1 ] && return 0\n"));
+                assert!(text.contains("  SETUPCHECK_FROM_SCRIPT=1 '/opt/setup check/setupcheck'"));
+                // Lines known only at the end are looked at then.
+                assert!(text.contains("{ [ \"$built\" = 1 ] || [ -e '/src/demo/target/debug/demo' ]; } && say '  The built app: /src/demo/target/debug/demo'"), "{text}");
+                assert!(text.contains("  say '  The record of this run: '\"$LOG\"''"));
+            }
+        }
+    }
+
+    #[test]
     fn started_by_the_checker_the_start_question_is_skipped_and_double_click_still_asks() {
         for os in [OsKind::Linux, OsKind::Macos, OsKind::Windows] {
             let folder = if os == OsKind::Windows {
@@ -1904,7 +2120,7 @@ mod tests {
             assert!(!text.contains("--no-open"));
             if os == OsKind::Windows {
                 assert!(text.contains("  exit 3\n"));
-                assert!(text.contains("'--out' (Split-Path -Parent $env:SETUPCHECK_SCRIPT)\n}\n"));
+                assert!(text.contains("'--out' (Split-Path -Parent $env:SETUPCHECK_SCRIPT)\n  $code = $LASTEXITCODE\n"));
                 assert!(text.contains("\nLast-Check\n$result = $LASTEXITCODE\n"));
                 assert!(text.contains("exit $result\n"));
                 assert!(CMD_LAUNCHER.contains("& exit /b\r\n#>"));
@@ -1912,7 +2128,7 @@ mod tests {
                 assert!(text.contains("  exit 3\n}"));
                 assert!(text.contains("'--out' \"$HERE\"\n}\n"));
                 assert!(text.contains("\nlast_check\nresult=$?\n"));
-                assert!(text.ends_with("close_window\nexit $result\n}\n"));
+                assert!(text.ends_with("close_window\nif [ \"$built\" = 1 ]; then exit $((result + 20)); fi\nexit $result\n}\n"));
                 assert!(text.contains("\n{\nHERE="));
             }
         }
@@ -1993,10 +2209,27 @@ mod tests {
                 "{os:?}"
             );
             assert!(text.contains("gh auth status"), "{os:?}");
-            // The build is asked about separately, at the end.
-            let build_q = text.find(&format!("Build {} now?", r.app.name)).unwrap();
-            let last_step = text.rfind("Step ").unwrap();
-            assert!(build_q > last_step, "{os:?}");
+            // The build is not asked about: it is an ordinary last step, with
+            // plain words before it and its rough time in the list of steps.
+            assert!(
+                !text.contains(&format!("Build {} now?", r.app.name)),
+                "{os:?}"
+            );
+            assert!(!text.contains("leave it for later"), "{os:?}");
+            let t = text.replace("\r\n", "\n");
+            let list = t
+                .find("Building Demo (the longest step: from about 5 minutes to more than an hour)")
+                .unwrap_or_else(|| panic!("{os:?}"));
+            let words = t
+                .find("This is the longest step. It can take from about 5 minutes to more than an hour, depending on the app and the computer.")
+                .unwrap();
+            let nothing = t
+                .find("There is nothing to do but leave this window open until it finishes.")
+                .unwrap();
+            let build = t
+                .find("'build' '-p' 'demo'")
+                .unwrap_or_else(|| panic!("{os:?}"));
+            assert!(list < words && words < nothing && nothing < build, "{os:?}");
             // Tools installed in this run are made usable straight away.
             let refresh = if os == OsKind::Windows {
                 "Update-SearchPath"
@@ -2053,7 +2286,7 @@ mod tests {
         let b = at("say 'Everything before it is done and kept.'");
         let c = at("say 'Start setupcheck again at any time: it checks this computer and carries on from what is still missing.'");
         let d = at("say 'For help, show this file to an AI assistant, or attach it to a report on Demo'\\''s Issues page (https://github.com/");
-        let e = at("say \"$LOG\"\n  close_window\n  exit 3");
+        let e = at("say \"$LOG\"\n  closing_failed\n  close_window\n  exit 3");
         assert!(a < b && b < c && c < d && d < e);
         assert!(!text.contains("lines above"));
         assert!(text.contains("|| fail 1 "));

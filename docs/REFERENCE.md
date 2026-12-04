@@ -19,9 +19,10 @@ GitHub sign-in, the right version of Rust, the system's compiler, and whatever e
 the particular app needs. `setupcheck` finds out what is there and what is not.
 
 The program knows nothing about any one app. Everything about an app is in a small
-**app file** (a TOML file). This folder comes with app files for ArtCraft,
-VectorCraft and SolidCraft in `apps/`, and a commented `apps/TEMPLATE.toml` for
-writing new ones.
+**app file** (a TOML file). This folder comes with app files for 20 apps in `apps/` (VectorCraft and SolidCraft
+among them), and a commented `apps/TEMPLATE.toml` for writing new ones. Where this
+page uses "ArtCraft" in an example, it is only an example; there is no ArtCraft app
+file.
 
 ## How to run it
 
@@ -36,8 +37,8 @@ The program is then `target/release/setupcheck` (`setupcheck.exe` on Windows).
 | Command | What it does |
 |---|---|
 | `setupcheck` | In a terminal window: shows a numbered list of the app files it can find (each app's name and one-line description), asks which one, and checks that one. Without a terminal (for example when an AI assistant runs it): lists the app files and explains how to run it. setupcheck always deals with one app at a time. |
-| `setupcheck apps/artcraft.toml` | Checks this computer against that app file. |
-| `setupcheck --app artcraft` | Looks for `artcraft.toml` in an `apps` folder beside the program, then in `apps` in the current folder, then in the current folder. |
+| `setupcheck apps/vectorcraft.toml` | Checks this computer against that app file. |
+| `setupcheck --app vectorcraft` | Looks for `vectorcraft.toml` in an `apps` folder beside the program, then in `apps` in the current folder, then in the current folder. |
 | `setupcheck --url <link>` | Fetches an app file over https. Only `github.com` and `raw.githubusercontent.com` links are accepted. A github.com "blob" page link is turned into the file's own link. A file from outside the app's own repository gets a warning (see Safety rules). |
 
 Extra choices:
@@ -155,7 +156,7 @@ script again.").
    run its tests, with the whole commands (move into the app's folder, then the cargo
    command), how long a first build can take, and what success looks like. If the code
    is not downloaded yet, this says that downloading comes first and gives that step.
-   When going through the items, setupcheck offers "Build <App> now?" once the code is
+   When going through the items with `--fix`, setupcheck offers "Build <App> now?" once the code is
    there (also right after it was downloaded in the same session); a yes builds it in
    that folder and reports the time taken and the result in plain words.
 
@@ -207,11 +208,20 @@ What the script contains:
     (Microsoft Store, "App Installer"). setupcheck never agrees to a licence or to
     the terms of winget's source for the person: when winget asks, the person reads
     the terms and answers themselves (the steps say so beforehand).
-* Three things done together with the person: the GitHub sign-in (started; the
-  person finishes it in the web browser; it says first that a GitHub account is
-  needed and where to make one), the Git name and email (typed by the person), and
-  a separate yes or no before the build at the end, because building can take a
-  long time.
+* Things done together with the person: the GitHub sign-in (started; the person
+  finishes it in the web browser; it says first that a GitHub account is needed and
+  where to make one), the Git name and email (typed by the person), and two questions
+  a beginner can answer: "Download <App>'s code now?" (after saying how big it is and
+  how much room there is) and, at the very end, "Start <App> now?".
+* **The build is not asked about.** It is an ordinary last step, already in the list
+  the person agreed to with the one Enter; that line carries its rough time
+  ("Building <App> (the longest step: from about 5 minutes to more than an hour)").
+  Just before it, the script says: "This is the longest step. It can take from about
+  5 minutes to more than an hour, depending on the app and the computer." "The
+  computer may be busy and its fan loud, and many lines scroll past (lines starting
+  with "warning" are normal)." "There is nothing to do but leave this window open
+  until it finishes." Going through the items with `--fix` still asks before each
+  item, the build included.
 * Every value (folder paths, package names, the app's repository, messages) is
   quoted for the script's language: single quotes in bash, with `'` written as
   `'\''`; single quotes in PowerShell, with every kind of single quote doubled. A
@@ -232,7 +242,8 @@ What it does when started:
    window; see "Getting the computer ready in the same window".) Then it runs
    straight through. It still asks for what only the person can give: their
    password (asked by the computer itself; nothing shows as it is typed), their Git
-   name and email, the sign-in in the web browser, and yes or no before the build.
+   name and email, the sign-in in the web browser, whether to download the code, and
+   at the end whether to start the app. It does not ask whether to build.
 4. For each step prints "Step 3 of 7: installing Git", what it is, why, how long it
    takes and what is normal, then runs it.
 5. Stops at the first step that fails (ending with exit code 3) and says, in this
@@ -492,8 +503,7 @@ anything else, or the end of the input is a no.
   build, stopping at the first failure with its plain message, and the log.
   When the script ends, setupcheck says plainly how it went:
   * all steps worked and the last check found nothing missing;
-  * the steps are done but the last check found things still needed (for example a
-    build left for later);
+  * the steps are done but the last check found things still needed;
   * a step did not work (the lines above say what), or the script could not be
     started or stopped early: then setupcheck checks the computer again itself and
     saves new results.
@@ -543,6 +553,104 @@ person did (by double-clicking it). Rules:
 
 The page's "Build and try" item says the same: the script offers to start the app,
 or the person uses the commands shown.
+
+### The closing block
+
+Every run started by a person (in a terminal: setupcheck's own window, or the "get
+ready" script started by double-click) ends with one closing block, made by one piece
+of code (`src/closing.rs`) from the one report, so both ways say the same. Only "Press
+Enter to close this window." comes after it, where the window is setupcheck's own.
+The check the script runs at its end (given the fixed setting
+`SETUPCHECK_FROM_SCRIPT=1`) prints no block: the script, or setupcheck when it started
+the script, prints it last. A run with no terminal (an AI assistant) ends with the
+one "What to do next" line instead.
+
+It starts with a line of dashes and "setupcheck has finished." followed by how the
+run ended:
+
+| Ending | First line goes on |
+|---|---|
+| ready, built in this run | "This computer is ready, and <App> was built in this run." |
+| ready (nothing to do, or built earlier) | "This computer has everything <App> needs." |
+| chose not to download the code | "The steps stopped because you chose not to download <App>'s code." |
+| typed no at the start | "You typed no at the start, so nothing was changed." |
+| a step did not work | "A step did not work, so the steps stopped there (the message above says which)." |
+| too little disk space | "There is not enough disk space to start, so nothing was changed." |
+| things still needed, nothing offered | "This computer still needs some things before <App> can be built." |
+
+Then "Where things are", only the lines that are true at the end of the run, each
+with its full path: the app's code (when its folder is there), the built app (when a
+build worked in this run or the file is there), the results page, and the record of
+the run (the script's log, when the script ran). The built app is in the app's code
+folder, under `target/release` for a build with `--release`, `target/<profile>` for a
+named profile, otherwise `target/debug`; the file is named after `--bin`, else the
+package named by `-p` (with `.exe` on Windows); when neither is known, the folder is
+given.
+
+Then "What to do next", numbered:
+
+* when ready: how to start the app again later (the whole lines: the move into its
+  folder, then the start commands), when it has been built; how to begin working on
+  it (open your AI assistant, for example Claude Code or Codex, and choose the app's
+  code folder to work in; pick something from the app's list of problems, with the
+  Issues link; read its guide for contributors, with that link); and that the
+  results page says this again;
+* when something is still needed, the steps stopped, or the person said no: start
+  setupcheck again (with the whole command), which carries on from what is missing;
+  and that the results page lists what is still needed;
+* when the disk space was too low: the three things to do, then start setupcheck again.
+
+It ends with a line of dashes. When the computer is ready, the results page shows the
+same "Where things are" and "What to do next" near its top, and the JSON has them as
+`where_things_are` (each with `what` and `path`) and `what_to_do_next` (each step's
+text, with any command on the lines after it). `results_page` is the page's full path.
+
+When setupcheck started the script, the script adds 20 to its exit code when it built
+the app in this run, so setupcheck knows which ending to report.
+
+### The message for your AI assistant
+
+Once the app's code is downloaded, setupcheck writes one ready-made message for the
+person's AI assistant, filled in for this person, this app and this computer from the
+one report (one builder, `src/prompt.rs`). It is plain text with short lines and no
+formatting marks, so it pastes cleanly into any assistant. It holds, each only when
+known:
+
+* what the person wants: to help fix a problem in the app; that they are a beginner
+  who does not write code; that the assistant should do the technical steps and
+  explain in plain words;
+* the folder with the app's code (full path), as the folder to work in;
+* their own copy on GitHub (`https://github.com/<their account>/<repo>`, from the
+  signed-in account and the checked repository name) and the original project;
+* the Issues link and the guide for contributors, with the request to read the guide
+  first and follow the project's rules, including saying which problem you are taking
+  before starting;
+* the app file's other useful links with their "for" text (a link whose text names
+  something optional is left out);
+* the commands to build, start and test the app on this system, exactly as setupcheck
+  shows them, with the move into the folder;
+* where setupcheck's JSON results are (full path), so the assistant can read what is
+  installed;
+* who fixes will be sent as (Git name, email, GitHub account);
+* what the assistant should do, numbered: read the guide; help choose a problem nobody
+  is working on, or use the one named; make the change; build and test it; show what
+  changed in plain words; ask before posting anything to GitHub;
+* a last line for the person: "The problem I want to work on: (paste its link here,
+  or write 'help me choose')".
+
+Nothing optional (such as web build tools) is named in it, and nothing in it is run.
+It appears:
+
+* on the results page, near the top, in a box headed "A message to give your AI
+  assistant", with one sentence on what to do with it and a Copy button (before the
+  code is downloaded, one line says it will appear there once the code is downloaded);
+* as a text file beside the results, `Message for your AI assistant - <App>.txt`
+  (removed again when there is no message), named in the closing block's "Where
+  things are" and in its "What to do next" step to open the assistant in the code's
+  folder and paste the message in;
+* in the JSON as `assistant_message` (the text, or `null`), with
+  `assistant_message_file` (where it is saved) and `results_json` (the JSON file's
+  full path).
 
 ### Going through the items one at a time (`--fix`)
 
@@ -856,7 +964,7 @@ systems = ["windows"]
   "source_folder": "/home/me/Projects",
   "app_file": {
     "kind": "local-file",
-    "location": "/home/me/setup-checker/apps/artcraft.toml",
+    "location": "/home/me/setup-checker/apps/vectorcraft.toml",
     "warning": null
   },
   "computer": {
@@ -866,7 +974,7 @@ systems = ["windows"]
     "linux_type": "apt"
   },
   "deep_check_ran": false,
-  "check_again_command": "/home/me/setupcheck /home/me/setup-checker/apps/artcraft.toml",
+  "check_again_command": "/home/me/setupcheck /home/me/setup-checker/apps/vectorcraft.toml",
   "how_to_paste": ["1. Open a terminal window. ...", "2. Paste the command. ..."],
   "next_steps": [
     { "number": 1, "item_id": "tool-tauri-cli", "name": "Tauri command tool",
@@ -892,7 +1000,7 @@ systems = ["windows"]
             "what_happens": "It downloads the tool's code and builds it on this computer. ...",
             "how_to_tell": "It has worked when ... Then check again: ...",
             "command": "cargo install tauri-cli --locked --version 2.10.0",
-            "more_commands": [ { "label": "Check again", "command": "/home/me/setupcheck /home/me/setup-checker/apps/artcraft.toml" } ],
+            "more_commands": [ { "label": "Check again", "command": "/home/me/setupcheck /home/me/setup-checker/apps/vectorcraft.toml" } ],
             "covered_by": null,
             "install": {
               "installer": "cargo",

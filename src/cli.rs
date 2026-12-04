@@ -41,9 +41,9 @@ Enter to do them now, in the same window, or type no to stop there.
 
 Other ways to start it, by typing in a terminal window:
   setupcheck <app file>             check against an app file on this computer,
-                                    for example: setupcheck apps/artcraft.toml
+                                    for example: setupcheck apps/vectorcraft.toml
   setupcheck --app <name>           use <name>.toml from the apps folder,
-                                    for example: setupcheck --app artcraft
+                                    for example: setupcheck --app vectorcraft
   setupcheck --url <https link>     use an app file from github.com or
                                     raw.githubusercontent.com
 
@@ -614,7 +614,61 @@ fn attach_script(report: &mut Report, out: &Path) {
 }
 
 /// Save the results (and the script) without printing them.
-fn save_quietly(report: &mut Report, out: &Path, html_path: &Path, json_path: &Path) -> bool {
+fn save_quietly(
+    sys: &dyn System,
+    report: &mut Report,
+    out: &Path,
+    html_path: &Path,
+    json_path: &Path,
+    built_now: bool,
+) -> bool {
+    let name = html_path
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let folder = shown(out);
+    let sep = std::path::MAIN_SEPARATOR;
+    report.results_page = Some(format!("{folder}{sep}{name}"));
+    let json_name = json_path
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default();
+    report.results_json = Some(format!("{folder}{sep}{json_name}"));
+    // The message for the person's AI assistant, once the code is downloaded.
+    let message_file = format!(
+        "{folder}{sep}{}",
+        crate::prompt::file_name(&report.app.name)
+    );
+    report.assistant_message = crate::prompt::assistant_message(report);
+    report.assistant_message_file = Some(message_file.clone());
+    match &report.assistant_message {
+        Some(text) => {
+            if std::fs::write(out.join(crate::prompt::file_name(&report.app.name)), text).is_err() {
+                report.assistant_message_file = None;
+            }
+        }
+        None => {
+            let _ = std::fs::remove_file(out.join(crate::prompt::file_name(&report.app.name)));
+        }
+    }
+    // When the computer is ready, the page says what the window says at the end.
+    report.where_things_are.clear();
+    report.what_to_do_next.clear();
+    if report.next_steps.is_empty() {
+        let ending = if built_now {
+            crate::closing::Ending::BuiltNow
+        } else {
+            crate::closing::Ending::Ready
+        };
+        let lines = crate::closing::block(report, ending, None);
+        let now = crate::closing::facts_now(sys, report, built_now);
+        let (places, steps) = crate::closing::for_page(&lines, now);
+        report.where_things_are = places
+            .into_iter()
+            .map(|(what, path)| crate::report::Place { what, path })
+            .collect();
+        report.what_to_do_next = steps;
+    }
     attach_script(report, out);
     let report = &*report;
     let html_ok = std::fs::write(html_path, html::render(report)).is_ok();
@@ -629,8 +683,15 @@ fn save_quietly(report: &mut Report, out: &Path, html_path: &Path, json_path: &P
     true
 }
 
-fn save_and_show(report: &mut Report, out: &Path, html_path: &Path, json_path: &Path) -> bool {
-    if !save_quietly(report, out, html_path, json_path) {
+fn save_and_show(
+    sys: &dyn System,
+    report: &mut Report,
+    out: &Path,
+    html_path: &Path,
+    json_path: &Path,
+    built_now: bool,
+) -> bool {
+    if !save_quietly(sys, report, out, html_path, json_path, built_now) {
         return false;
     }
     let report = &*report;
@@ -740,16 +801,31 @@ pub fn run_loaded(sys: &dyn System, args: &Args, text: &str, mut source: AppFile
         );
         fixed = true;
     }
-    if !save_and_show(&mut report, &out, &html_path, &json_path) {
+    let built_in_fix = opts.build_outcome.as_ref().is_some_and(|o| o.ok);
+    if !save_and_show(sys, &mut report, &out, &html_path, &json_path, built_in_fix) {
         return 2;
     }
     if fixed {
         println!("A record of what was installed: {}", shown(&log_path));
     }
-    let started_by_script = sys.env(crate::script::STARTED_BY_CHECKER).as_deref() == Some("1");
+    // The check the "get ready" script runs at its end: it offers nothing and
+    // leaves the window's last lines to the script (or to setupcheck).
+    let started_by_script = sys.env(crate::script::STARTED_BY_CHECKER).as_deref() == Some("1")
+        || sys.env(crate::script::FROM_SCRIPT).as_deref() == Some("1");
     let page = shown(&html_path);
     let last_line: String;
     let mut ready = report.ready;
+    use crate::closing::Ending;
+    let mut ending = if built_in_fix && report.next_steps.is_empty() {
+        Ending::BuiltNow
+    } else if report.next_steps.is_empty() {
+        Ending::Ready
+    } else {
+        Ending::ThingsToDo
+    };
+    let mut built_now = built_in_fix;
+    let mut script_log: Option<String> = None;
+    let mut final_report: Option<Report> = None;
     let offer = !args.check_only && !args.fix && !started_by_script && sys.is_terminal();
     match offer.then(|| script_to_offer(sys, &report)).flatten() {
         Some(_) if report.disk_too_low => {
@@ -761,6 +837,7 @@ pub fn run_loaded(sys: &dyn System, args: &Args, text: &str, mut source: AppFile
             ) {
                 sys.say(&line);
             }
+            ending = Ending::DiskTooLow;
             let opened = open_page(sys, args, &html_path);
             last_line = what_next(&report, opened, &page);
         }
@@ -778,24 +855,41 @@ pub fn run_loaded(sys: &dyn System, args: &Args, text: &str, mut source: AppFile
                 None => {
                     sys.say("Nothing was changed.");
                     sys.say(&start_later_words(sys.os(), &name, &folder, &start_command));
+                    ending = Ending::SaidNo;
                     let opened = open_page(sys, args, &html_path);
                     last_line = what_next(&report, opened, &page);
                 }
                 Some(code) => {
+                    script_log = Some(log_of_script(&path));
+                    // 20 is added to the script's exit code when it built the app.
+                    let code = match code {
+                        Some(c) if c >= 20 => {
+                            built_now = true;
+                            Some(c - 20)
+                        }
+                        c => c,
+                    };
                     let mut rechecked = None;
                     sys.say("");
                     match code {
                         Some(0) => {
                             sys.say(&format!("All the steps worked, and the last check found nothing missing for {}.", report.app.name));
                             ready = true;
+                            ending = if built_now {
+                                Ending::BuiltNow
+                            } else {
+                                Ending::Ready
+                            };
                         }
                         Some(4) => {
                             sys.say(&format!("You chose not to download {}'s code now. Everything before that is done and kept. When you are ready, start setupcheck again: it carries on from here.", report.app.name));
                             ready = false;
+                            ending = Ending::NoDownload;
                         }
                         Some(1) => {
-                            sys.say("The steps are done, but the last check found things that are still needed (for example a build you left for later). The results page lists them.");
+                            sys.say("The steps are done, but the last check found things that are still needed. The results page lists them.");
                             ready = false;
+                            ending = Ending::ThingsToDo;
                         }
                         other => {
                             sys.say(match other {
@@ -805,11 +899,12 @@ pub fn run_loaded(sys: &dyn System, args: &Args, text: &str, mut source: AppFile
                             });
                             sys.say("setupcheck is checking this computer again, to see what is still missing...");
                             let mut again = run_checks(sys, &app, &opts);
-                            if !save_quietly(&mut again, &out, &html_path, &json_path) {
+                            if !save_quietly(sys, &mut again, &out, &html_path, &json_path, false) {
                                 return 2;
                             }
                             sys.say(&again.headline);
                             ready = again.ready;
+                            ending = Ending::StepFailed;
                             rechecked = Some(again);
                         }
                     }
@@ -822,6 +917,7 @@ pub fn run_loaded(sys: &dyn System, args: &Args, text: &str, mut source: AppFile
                         }
                         None => after_steps_line(!args.no_open, &page),
                     };
+                    final_report = rechecked;
                 }
             }
         }
@@ -830,15 +926,32 @@ pub fn run_loaded(sys: &dyn System, args: &Args, text: &str, mut source: AppFile
             last_line = what_next(&report, opened, &page);
         }
     }
-    // The script's own last check leaves the window's last line to setupcheck.
     if !started_by_script {
-        sys.say("");
-        sys.say(&last_line);
+        if sys.is_terminal() {
+            // A person is looking: end with the closing block.
+            let r = final_report.as_ref().unwrap_or(&report);
+            let lines = crate::closing::block(r, ending, script_log.as_deref());
+            let now = crate::closing::facts_now(sys, r, built_now);
+            for l in crate::closing::shown(&lines, now) {
+                sys.say(&l);
+            }
+        } else {
+            sys.say("");
+            sys.say(&last_line);
+        }
     }
     if ready {
         0
     } else {
         1
+    }
+}
+
+/// The script's log file: beside it, with `.log` in place of its own ending.
+fn log_of_script(path: &str) -> String {
+    match path.rfind('.') {
+        Some(i) => format!("{}.log", &path[..i]),
+        None => format!("{path}.log"),
     }
 }
 
@@ -1130,6 +1243,62 @@ mod tests {
         );
         let df = crate::fake::ok("Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/disk3s1 500000000 100000000 400000000 20% /\n");
         s.cmd(&format!("df -Pk {folder}"), df);
+    }
+
+    #[test]
+    fn the_assistant_message_is_on_the_page_in_a_file_in_the_json_and_in_the_closing_block() {
+        use crate::system::OsKind;
+        for os in [OsKind::Linux, OsKind::Macos, OsKind::Windows] {
+            let dir = temp("assistant");
+            let mut s = crate::fake::healthy(os);
+            s.terminal = true;
+            let folder = match os {
+                OsKind::Windows => "C:\\Users\\sam\\Projects",
+                OsKind::Macos => "/Users/sam/Projects",
+                _ => "/home/sam/Projects",
+            };
+            add_checkout(&mut s, folder);
+            s.cmd("apt-get --version", crate::fake::ok("apt 2.7.14 (amd64)\n"));
+            // The code was built before: the computer is ready.
+            let exe = match os {
+                OsKind::Windows => "C:\\Users\\sam\\Projects\\demo\\target\\debug\\demo.exe",
+                OsKind::Macos => "/Users/sam/Projects/demo/target/debug/demo",
+                _ => "/home/sam/Projects/demo/target/debug/demo",
+            };
+            s.files.insert(exe.into(), String::new());
+            s.cmd("cargo check -p demo --locked", crate::fake::ok(""));
+            run_loaded(
+                &s,
+                &demo_args(&dir, &["--check-only", "--deep", "--source-folder", folder]),
+                crate::appfile::SAMPLE,
+                local_source(),
+            );
+            let file = dir.join("Message for your AI assistant - Demo.txt");
+            let text = std::fs::read_to_string(&file).unwrap_or_else(|_| panic!("{os:?}"));
+            assert!(text.starts_with("I want to help fix a problem in Demo"));
+            let v = json_of(&dir);
+            assert_eq!(v["assistant_message"].as_str().unwrap(), text);
+            let page = std::fs::read_to_string(dir.join("demo-setup-check.html")).unwrap();
+            assert!(page.contains("A message to give your AI assistant</p>"));
+            assert!(page.contains(&crate::output::html::escape(
+                "I want to help fix a problem in Demo"
+            )));
+            let said = s.said.borrow().join("\n");
+            let path = shown(&file);
+            assert!(
+                said.contains(&format!("  The message for your AI assistant: {path}")),
+                "{os:?}: {said}"
+            );
+            assert!(
+                said.contains(&format!("and paste in the message from this file: {path}")),
+                "{os:?}: {said}"
+            );
+            assert!(
+                !said.contains("and choose this folder to work in: "),
+                "{os:?}"
+            );
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
     }
 
     /// Runs --fix and --deep for an app file fetched from `link`, answering the
@@ -1775,6 +1944,23 @@ mod tests {
         (s, dir, args)
     }
 
+    /// The closing block: from its opening line of dashes to the end of what was
+    /// said, which must be its closing line of dashes.
+    fn closing_of(said: &[String]) -> Vec<String> {
+        assert_eq!(
+            said.last().map(String::as_str),
+            Some(crate::closing::RULE),
+            "{said:?}"
+        );
+        let rules: Vec<usize> = said
+            .iter()
+            .enumerate()
+            .filter(|(_, l)| *l == crate::closing::RULE)
+            .map(|(i, _)| i)
+            .collect();
+        said[rules[rules.len() - 2]..].to_vec()
+    }
+
     fn pages_opened(s: &crate::fake::FakeSystem) -> usize {
         s.ran
             .borrow()
@@ -1833,9 +2019,11 @@ mod tests {
             }
             // The script's own last check opens the page; setupcheck opens none.
             assert_eq!(pages_opened(&s), 0, "{os:?}");
+            let block = closing_of(&said);
             assert_eq!(
-                said.last().unwrap(),
-                "What to do next: the results page from the last check has opened in your web browser. If it lists anything still to do, the top of the page says what."
+                block[1],
+                crate::closing::first_line(crate::closing::Ending::Ready, "Demo"),
+                "{os:?}"
             );
             std::fs::remove_dir_all(&dir).unwrap();
         }
@@ -1954,6 +2142,80 @@ mod tests {
     }
 
     #[test]
+    fn every_run_by_a_person_ends_with_the_closing_block() {
+        use crate::closing::{first_line, Ending};
+        use crate::system::OsKind;
+        let no_figure = crate::appfile::SAMPLE.replace("disk_gb = 10\n", "");
+        for os in [OsKind::Linux, OsKind::Macos, OsKind::Windows] {
+            // (what happens, the ending it must report)
+            let cases: Vec<(&str, Ending)> = vec![
+                ("built", Ending::BuiltNow),
+                ("ready", Ending::Ready),
+                ("no-download", Ending::NoDownload),
+                ("said-no", Ending::SaidNo),
+                ("failed", Ending::StepFailed),
+                ("disk", Ending::DiskTooLow),
+                ("check-only", Ending::ThingsToDo),
+            ];
+            for (case, want) in cases {
+                let (mut s, dir, mut args) = offer_setup(os, &format!("end-{case}"));
+                let mut text = crate::appfile::SAMPLE.to_string();
+                match case {
+                    "built" => s.attached_code = Some(20),
+                    "ready" => s.attached_code = Some(0),
+                    "no-download" => s.attached_code = Some(4),
+                    "failed" => s.attached_code = Some(3),
+                    "disk" => {
+                        set_home_free(&mut s, os, 2.0);
+                        text = no_figure.clone();
+                    }
+                    "check-only" => args.check_only = true,
+                    _ => {}
+                }
+                s.text_answers.borrow_mut().push_back(if case == "said-no" {
+                    "no".into()
+                } else {
+                    String::new()
+                });
+                run_loaded(&s, &args, &text, local_source());
+                let said = s.said.borrow().clone();
+                let block = closing_of(&said);
+                assert_eq!(block[1], first_line(want, "Demo"), "{os:?} {case}");
+                let joined = block.join("\n");
+                let page = shown(&dir.join("demo-setup-check.html"));
+                assert!(
+                    joined.contains(&format!("  The results page: {page}")),
+                    "{os:?} {case}"
+                );
+                // The built app is named only after a build that worked.
+                assert_eq!(
+                    joined.contains("  The built app: "),
+                    case == "built",
+                    "{os:?} {case}: {joined}"
+                );
+                if case == "built" {
+                    let exe = if os == OsKind::Windows {
+                        "C:\\Users\\sam\\Projects\\demo\\target\\debug\\demo.exe"
+                    } else {
+                        "/home/sam/Projects/demo/target/debug/demo"
+                    };
+                    assert!(
+                        joined.contains(&format!("  The built app: {exe}")),
+                        "{joined}"
+                    );
+                }
+                // The record of the script's run, when the script ran.
+                assert_eq!(
+                    joined.contains("  The record of this run: "),
+                    matches!(case, "built" | "ready" | "no-download" | "failed"),
+                    "{os:?} {case}"
+                );
+                std::fs::remove_dir_all(&dir).unwrap();
+            }
+        }
+    }
+
+    #[test]
     fn no_runs_nothing_and_says_how_to_start_later() {
         use crate::system::OsKind;
         for os in [OsKind::Linux, OsKind::Macos, OsKind::Windows] {
@@ -2003,9 +2265,10 @@ mod tests {
             .iter()
             .any(|l| l.starts_with("setupcheck is checking this computer again")));
         assert_eq!(pages_opened(&s), 1);
+        let block = closing_of(&said);
         assert_eq!(
-            said.last().unwrap(),
-            "What to do next: the results page has opened in your web browser. Do what the top of that page says."
+            block[1],
+            crate::closing::first_line(crate::closing::Ending::StepFailed, "Demo")
         );
         std::fs::remove_dir_all(&dir).unwrap();
     }
