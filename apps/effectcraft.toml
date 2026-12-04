@@ -1,0 +1,118 @@
+# App file for EffectCraft, for setupcheck.
+# Facts read from github.com/storytold/effectcraft on 4 December 2026:
+# README.md, CONTRIBUTING.md, AGENTS.md, docs/web.md, Cargo.toml and .github/workflows/ci.yml.
+
+format = 1
+
+[app]
+name = "EffectCraft"
+# README.md tagline.
+description = "Motion graphics and visual effects: an open-source motion graphics and visual effects studio, built in pure Rust."
+
+[links]
+repository = "https://github.com/storytold/effectcraft"
+issues = "https://github.com/storytold/effectcraft/issues"
+# CONTRIBUTING.md: Setup, Windows notes and ground rules.
+contributor_guide = "https://github.com/storytold/effectcraft/blob/main/CONTRIBUTING.md"
+
+# Cargo.toml: git dependencies on storytold/craft-libs, storytold/filmcraft (its codecs and
+# media crates), and storytold's copies of egui and winit.
+[[links.build_dependencies]]
+url = "https://github.com/storytold/craft-libs"
+for = "Shared Rust libraries that EffectCraft is built from."
+
+[[links.build_dependencies]]
+url = "https://github.com/storytold/filmcraft"
+for = "FilmCraft's codec and media crates, which EffectCraft reuses."
+
+[[links.build_dependencies]]
+url = "https://github.com/storytold/egui"
+for = "storytold's copy of the egui interface library, used in place of the published one."
+
+[[links.build_dependencies]]
+url = "https://github.com/storytold/winit"
+for = "storytold's copy of the winit window library, used in place of the published one."
+
+# AGENTS.md: shared rules for the storytold apps.
+[[links.other]]
+url = "https://github.com/storytold/craft-contrib"
+for = "Shared rules for contributors to the storytold apps."
+
+[rust]
+# Cargo.toml: rust-version = "1.95" (CONTRIBUTING.md: "Rust 1.95 or newer"). No rust-toolchain file.
+minimum = "1.95"
+components = []
+targets = []
+# docs/web.md: the web build needs the wasm32-unknown-unknown target.
+optional_targets = ["wasm32-unknown-unknown"]
+
+[[tools]]
+id = "wasm-bindgen"
+name = "wasm-bindgen command tool"
+why = "Builds the optional web version of EffectCraft (cargo xtask web)."
+program = "wasm-bindgen"
+optional = true
+# docs/web.md: "exactly the wasm-bindgen crate version (0.2.129)",
+# "cargo install wasm-bindgen-cli --version 0.2.129 --locked".
+known_good = "0.2.129"
+[tools.install]
+cargo_crate = "wasm-bindgen-cli"
+
+[[tools]]
+id = "wasm-opt"
+name = "wasm-opt (binaryen)"
+why = "Makes the optional web build smaller; used by cargo xtask web when found."
+program = "wasm-opt"
+optional = true
+# docs/web.md: "wasm-opt (optional), any recent binaryen, brew install binaryen".
+[tools.install]
+brew = "binaryen"
+
+[system.windows]
+# Not yet known: the repository does not list Windows system packages.
+# (CONTRIBUTING.md: the MSVC toolchain with the Visual Studio C++ build tools, which setupcheck checks itself.)
+winget = []
+
+[system.macos]
+# Not yet known: the repository does not list Homebrew packages for building.
+brew = []
+
+[system.linux]
+# From .github/workflows/ci.yml (the packages its Ubuntu gate installs); CONTRIBUTING.md names
+# libasound2-dev for Debian/Ubuntu. pkg-config is left out here because setupcheck always checks it on Linux.
+apt = [
+  "libxkbcommon-dev",
+  "libwayland-dev",
+  "libx11-dev",
+  "libxcb1-dev",
+  "libxcursor-dev",
+  "libxrandr-dev",
+  "libxi-dev",
+  "libfontconfig1-dev",
+  "libfreetype-dev",
+  "mesa-vulkan-drivers",
+  "libgl1-mesa-dev",
+  "libasound2-dev",
+]
+# CONTRIBUTING.md: only the ALSA package is named for Fedora and Arch.
+# Not yet known: the other dnf and pacman build packages.
+dnf = ["alsa-lib-devel"]
+pacman = ["alsa-lib"]
+
+[resources]
+# Not yet known: the repository does not say how much disk space or memory a build needs.
+disk_gb = 0
+memory_gb = 0
+
+[deep_check]
+# README.md: "cargo run --release -p effectcraft" builds the app. A check is quicker.
+cargo_args = ["check", "-p", "effectcraft", "--locked"]
+
+[build]
+# check_args: left out. The repository documents state no plain "cargo check" command;
+# setupcheck uses the [deep_check] section above instead.
+# build_args: left out. README.md and CONTRIBUTING.md state no build command.
+# README.md: "cargo run --release -p effectcraft  # the app".
+run_args = ["run", "--release", "-p", "effectcraft"]
+# CONTRIBUTING.md (Setup): "cargo test --workspace".
+test_args = ["test", "--workspace"]

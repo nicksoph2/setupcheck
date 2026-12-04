@@ -1,0 +1,84 @@
+# App file for SolidCraft, for setupcheck.
+# SolidCraft is made by Tangency Labs, independently of the ArtCraft team.
+# Facts read from github.com/tangency-labs/solidcraft on 4 December 2026:
+# rust-toolchain.toml, Cargo.toml and CONTRIBUTING.md.
+
+format = 1
+
+[app]
+name = "SolidCraft"
+description = "An open-source parametric 3D CAD app, written in pure Rust."
+
+[links]
+repository = "https://github.com/tangency-labs/solidcraft"
+issues = "https://github.com/tangency-labs/solidcraft/issues"
+contributor_guide = "https://github.com/tangency-labs/solidcraft/blob/main/CONTRIBUTING.md"
+
+# No further repositories are downloaded at build time: the solidcore kernel is kept
+# inside the SolidCraft repository (CONTRIBUTING.md), and Cargo.toml has no git dependencies.
+
+[[links.other]]
+url = "https://github.com/tangency-labs/solidcore"
+for = "A read-only mirror of the solidcore kernel. Not needed to build; do not open pull requests there."
+
+[rust]
+# Cargo.toml: rust-version = "1.95" (the oldest Rust the code builds on).
+minimum = "1.95"
+# rust-toolchain.toml pins this version, with these parts and this target.
+# Rustup fetches them by itself the first time the app is built.
+pinned = "1.99.1"
+components = ["rustfmt", "clippy"]
+targets = ["wasm32-unknown-unknown"]
+optional_targets = []
+
+[[tools]]
+id = "trunk"
+name = "Trunk (web build tool)"
+why = "Builds the optional web version of SolidCraft."
+program = "trunk"
+optional = true
+# CONTRIBUTING.md: "For the web build you also need trunk". No version is given.
+[tools.install]
+cargo_crate = "trunk"
+
+[system.windows]
+# Not yet known: the repository does not list Windows system packages.
+winget = []
+
+[system.macos]
+# Not yet known: the repository does not list Homebrew packages.
+brew = []
+
+[system.linux]
+# Not yet known: CONTRIBUTING.md names the kinds of libraries the app loads (Wayland,
+# X11, EGL, Vulkan loader, D-Bus) only for NixOS, and gives no apt, dnf or pacman names.
+apt = []
+dnf = []
+pacman = []
+
+[resources]
+# Not yet known. CONTRIBUTING.md says getting it running takes "about 10 minutes on a
+# fast machine" but gives no disk space or memory figure.
+disk_gb = 0
+memory_gb = 0
+
+[deep_check]
+# CONTRIBUTING.md: "cargo build --release -p solidcraft" builds the desktop app. A check is quicker.
+cargo_args = ["check", "-p", "solidcraft", "--locked"]
+
+[build]
+# check_args: left out. The repository documents state no plain "cargo check" command;
+# setupcheck uses the [deep_check] section above instead.
+# CONTRIBUTING.md: "Build the desktop app with cargo build --release -p solidcraft".
+build_args = ["build", "--release", "-p", "solidcraft"]
+
+# README.md and CONTRIBUTING.md: "cargo run --release -p solidcraft -- --sample  # desktop app with a sample part".
+[[build.start]]
+cargo = ["run", "--release", "-p", "solidcraft"]
+app_words = ["--sample"]
+
+# CONTRIBUTING.md: "cargo xtask test  # unit, engine and UI-scenario tests"
+# (or "cargo test --workspace --profile ci").
+[[build.test]]
+cargo = ["xtask", "test"]
+note = "The same tests one after another: cargo test --workspace --profile ci. Before pushing, cargo xtask ci runs what your change needs."

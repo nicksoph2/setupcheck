@@ -1,0 +1,91 @@
+# App file for StencilCraft, for setupcheck.
+# Facts read from github.com/storytold/stencilcraft on 4 December 2026:
+# README.md, docs/development.md, AGENTS.md, Cargo.toml and .github/workflows/ci.yml.
+
+format = 1
+
+[app]
+name = "StencilCraft"
+# README.md tagline.
+description = "Cut preparation: an open-source, modern stencil and cutting-prep application, built in pure Rust."
+
+[links]
+repository = "https://github.com/storytold/stencilcraft"
+issues = "https://github.com/storytold/stencilcraft/issues"
+# README.md: "The development guide covers build dependencies, tests and other developer commands."
+contributor_guide = "https://github.com/storytold/stencilcraft/blob/main/docs/development.md"
+
+# Cargo.toml: git dependencies on storytold/craft-libs, storytold/vectorcraft (its command
+# engine and geometry crates), and storytold's copies of egui and winit.
+[[links.build_dependencies]]
+url = "https://github.com/storytold/craft-libs"
+for = "Shared Rust libraries (craft-ui and others) that StencilCraft is built from."
+
+[[links.build_dependencies]]
+url = "https://github.com/storytold/vectorcraft"
+for = "VectorCraft's command engine, geometry, path and text crates, which StencilCraft reuses."
+
+[[links.build_dependencies]]
+url = "https://github.com/storytold/egui"
+for = "storytold's copy of the egui interface library, used in place of the published one."
+
+[[links.build_dependencies]]
+url = "https://github.com/storytold/winit"
+for = "storytold's copy of the winit window library, used in place of the published one."
+
+# AGENTS.md: shared rules for the storytold apps.
+[[links.other]]
+url = "https://github.com/storytold/craft-contrib"
+for = "Shared rules for contributors to the storytold apps."
+
+[rust]
+# Cargo.toml: rust-version = "1.95" (docs/development.md: "Rust 1.95 or later (edition 2024), installed through rustup").
+# No rust-toolchain file, so no pinned version.
+minimum = "1.95"
+components = []
+targets = []
+optional_targets = []
+
+[system.windows]
+# Not yet known: the repository does not list Windows system packages.
+winget = []
+
+[system.macos]
+# Not yet known: the repository does not list Homebrew packages for building.
+brew = []
+
+[system.linux]
+# From .github/workflows/ci.yml (the packages its Ubuntu gate installs). docs/development.md asks
+# only for build-essential, pkg-config and libdbus-1-dev on Ubuntu; build-essential and pkg-config
+# are left out here because setupcheck always checks a C compiler and pkg-config on Linux.
+apt = [
+  "libxkbcommon-dev",
+  "libwayland-dev",
+  "libx11-dev",
+  "libxrandr-dev",
+  "libxi-dev",
+  "libgl1-mesa-dev",
+  "libdbus-1-dev",
+]
+# Not yet known: the repository gives no dnf or pacman build packages.
+dnf = []
+pacman = []
+
+[resources]
+# Not yet known: the repository does not say how much disk space or memory a build needs.
+disk_gb = 0
+memory_gb = 0
+
+[deep_check]
+# README.md: "cargo run --release --locked -p stencilcraft" builds and starts the app. A check is quicker.
+cargo_args = ["check", "-p", "stencilcraft", "--locked"]
+
+[build]
+# check_args: left out. The repository documents state no plain "cargo check" command;
+# setupcheck uses the [deep_check] section above instead.
+# docs/development.md: "Then build from the repository root with cargo build --release -p stencilcraft".
+build_args = ["build", "--release", "-p", "stencilcraft"]
+# README.md (Quick start): "cargo run --release --locked -p stencilcraft".
+run_args = ["run", "--release", "--locked", "-p", "stencilcraft"]
+# docs/development.md: "cargo test  # workspace tests".
+test_args = ["test"]

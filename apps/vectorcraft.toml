@@ -1,0 +1,106 @@
+# App file for VectorCraft, for setupcheck.
+# Facts read from github.com/storytold/vectorcraft on 4 December 2026:
+# Cargo.toml, README.md, docs/development.md, AGENTS.md and .github/workflows/ci.yml.
+
+format = 1
+
+[app]
+name = "VectorCraft"
+description = "An open-source vector illustration app, built in pure Rust (egui)."
+
+[links]
+repository = "https://github.com/storytold/vectorcraft"
+issues = "https://github.com/storytold/vectorcraft/issues"
+contributor_guide = "https://github.com/storytold/vectorcraft/blob/main/AGENTS.md"
+
+# Cargo.toml: many crates come from storytold/craft-libs as git dependencies.
+[[links.build_dependencies]]
+url = "https://github.com/storytold/craft-libs"
+for = "Shared Rust libraries (PDF, fonts, file formats and more) that VectorCraft is built from."
+
+[[links.other]]
+url = "https://github.com/storytold/vectorcraft/blob/main/docs/development.md"
+for = "Development notes: building, the optional web build, logs and settings."
+
+[[links.other]]
+url = "https://github.com/storytold/craft-fonts"
+for = "Optional: Japanese and other fonts the release builds include (not needed to build)."
+
+[[links.other]]
+url = "https://github.com/storytold/craft-contrib"
+for = "Shared rules for contributors to the storytold apps."
+
+[[links.other]]
+url = "https://github.com/storytold/craft-contrib/blob/main/standards/claims.md"
+for = "How to claim an issue before working on it, so two people do not build the same fix."
+
+[rust]
+# Cargo.toml: rust-version = "1.95". No rust-toolchain file, so no pinned version.
+minimum = "1.95"
+components = []
+targets = []
+# docs/development.md: the optional web build needs the wasm32-unknown-unknown target.
+optional_targets = ["wasm32-unknown-unknown"]
+
+[[tools]]
+id = "trunk"
+name = "Trunk (web build tool)"
+why = "Builds the optional web version of VectorCraft."
+program = "trunk"
+optional = true
+# docs/development.md: "brew install trunk  # or: cargo install trunk --locked". No version is given.
+[tools.install]
+cargo_crate = "trunk"
+
+[system.windows]
+# Not yet known: the repository does not list Windows system packages.
+winget = []
+
+[system.macos]
+# Not yet known: the repository does not list Homebrew packages for building.
+brew = []
+
+[system.linux]
+# From .github/workflows/ci.yml (the packages its Ubuntu build installs).
+# pkg-config is left out here because setupcheck always checks it on Linux.
+apt = [
+  "libxkbcommon-dev",
+  "libwayland-dev",
+  "libx11-dev",
+  "libxcb1-dev",
+  "libxcursor-dev",
+  "libxrandr-dev",
+  "libxi-dev",
+  "libfontconfig1-dev",
+  "libfreetype-dev",
+  "mesa-vulkan-drivers",
+  "libgl1-mesa-dev",
+]
+# Not yet known: the repository gives no dnf or pacman build packages.
+dnf = []
+pacman = []
+
+[resources]
+# Not yet known: the repository does not say how much disk space or memory a build needs.
+disk_gb = 0
+memory_gb = 0
+
+[deep_check]
+# README.md: "cargo run --release -p vectorcraft" builds the desktop app. A check is quicker.
+cargo_args = ["check", "-p", "vectorcraft", "--locked"]
+
+[build]
+# check_args: left out. The repository documents state no plain "cargo check" command;
+# setupcheck uses the [deep_check] section above instead.
+# build_args: left out. README.md and docs/development.md state no build command.
+
+# README.md: "cargo run --release -p vectorcraft  # desktop app".
+[[build.start]]
+cargo = ["run", "--release", "-p", "vectorcraft"]
+# README.md: craft-fonts is an optional build input set with CRAFT_FONTS_DIR (a folder path).
+note = "Optional: for Japanese fonts, download storytold/craft-fonts next to this folder and set CRAFT_FONTS_DIR to its full path before building. Not needed to build."
+
+# AGENTS.md (Checks): "cargo xtask test or cargo nextest run -p <crate>"; "cargo xtask ci" runs all checks.
+[[build.test]]
+cargo = ["xtask", "test"]
+note = "For only the crates you changed: cargo nextest run -p followed by the crate's name. cargo xtask ci runs every check."

@@ -1,0 +1,683 @@
+{
+  "results_format": 1,
+  "checker_version": "0.0.1-alpha",
+  "checked_at": "2026-12-04T13:43:35Z",
+  "ready": false,
+  "headline": "1 thing to fix",
+  "counts": {
+    "ready": 17,
+    "needs_attention": 8,
+    "missing": 1
+  },
+  "app": {
+    "name": "SolidCraft",
+    "description": "An open-source parametric 3D CAD app, written in pure Rust.",
+    "repository": "https://github.com/tangency-labs/solidcraft",
+    "issues": "https://github.com/tangency-labs/solidcraft/issues",
+    "contributor_guide": "https://github.com/tangency-labs/solidcraft/blob/main/CONTRIBUTING.md",
+    "build_dependencies": [],
+    "other_links": [
+      {
+        "url": "https://github.com/tangency-labs/solidcore",
+        "for": "A read-only mirror of the solidcore kernel. Not needed to build; do not open pull requests there."
+      }
+    ]
+  },
+  "app_file": {
+    "kind": "local-file",
+    "location": "/home/claude/setup-checker/apps/solidcraft.toml",
+    "warning": null
+  },
+  "identity": {
+    "git_name": "Claude",
+    "git_email": "noreply@anthropic.com",
+    "github_account": null
+  },
+  "source_folder": "/tmp/setupcheck-sample-src",
+  "computer": {
+    "system": "linux",
+    "system_name": "Ubuntu 24.04.5 LTS",
+    "chip": "Intel or AMD, 64-bit (x86_64)",
+    "linux_type": "apt"
+  },
+  "deep_check_ran": false,
+  "check_again_command": "/home/claude/setup-checker/target/release/setupcheck /home/claude/setup-checker/apps/solidcraft.toml --source-folder /tmp/setupcheck-sample-src",
+  "how_to_paste": [
+    "1. Open a terminal window. Press the Ctrl, Alt and T keys together (on Ubuntu and similar systems), or open the Terminal app from your list of applications. A window with a line you can type on opens. This is a terminal window.",
+    "2. Paste the command. On the results page, click the Copy button next to the command. (Anywhere else, select the command with the mouse and press Ctrl and C together; in a terminal window, press Ctrl, Shift and C together.) Then click in the terminal window and press Ctrl, Shift and V together to paste it.",
+    "3. Press Enter to run it.",
+    "4. Wait until it has finished. It has finished when the line you can type on comes back at the bottom of the window, ready for the next command.",
+    "5. If it asks for your password, type the password you use to log in to this computer and press Enter. Nothing shows on the screen while you type the password. That is normal.",
+    "6. When a command has finished, it is safe to close the window."
+  ],
+  "next_steps": [
+    {
+      "number": 1,
+      "item_id": "gh-signed-in",
+      "name": "Signed in to GitHub",
+      "what_to_do": "Sign in to GitHub yourself. If you have no GitHub account yet, make one first at https://github.com/signup. The checker never signs in for you and never sees your password.",
+      "command": "gh auth login --web --git-protocol https",
+      "optional": false
+    },
+    {
+      "number": 2,
+      "item_id": "rust-pinned",
+      "name": "Rust 1.99.1 (the exact version SolidCraft asks for)",
+      "what_to_do": "Rust's installer normally fetches this by itself the first time the app is built. Installing it now saves that wait.",
+      "command": "rustup toolchain install 1.99.1 --profile minimal --component rustfmt,clippy --target wasm32-unknown-unknown",
+      "optional": false
+    },
+    {
+      "number": 3,
+      "item_id": "source-code",
+      "name": "SolidCraft's source code",
+      "what_to_do": "Make your own public copy of SolidCraft on GitHub (a \"fork\") and download the code to this computer (a \"clone\"), into /tmp/setupcheck-sample-src/solidcraft. The copy on GitHub is public, like the app itself. Sign in to GitHub first: you must be signed in before your copy can be made.",
+      "command": "mkdir -p \"/tmp/setupcheck-sample-src\"\ncd \"/tmp/setupcheck-sample-src\"\ngh repo fork tangency-labs/solidcraft --clone",
+      "optional": false
+    },
+    {
+      "number": 4,
+      "item_id": "build",
+      "name": "Build and try SolidCraft",
+      "what_to_do": "The code must be downloaded before SolidCraft can be built. Nothing to type here.",
+      "command": null,
+      "optional": false
+    },
+    {
+      "number": 5,
+      "item_id": "tool-trunk",
+      "name": "Trunk (web build tool)",
+      "what_to_do": "Install Trunk (web build tool).",
+      "command": "cargo install trunk --locked",
+      "optional": true
+    }
+  ],
+  "rerun_words": [
+    "/home/claude/setup-checker/target/release/setupcheck",
+    "/home/claude/setup-checker/apps/solidcraft.toml"
+  ],
+  "build_command": {
+    "installer": "cargo-build",
+    "program": "cargo",
+    "args": [
+      "build",
+      "--release",
+      "-p",
+      "solidcraft"
+    ],
+    "asks_for_password": false,
+    "text": "cargo build --release -p solidcraft",
+    "run_in": "/tmp/setupcheck-sample-src/solidcraft",
+    "what_happens": "It downloads the app's Rust packages and builds the app on this computer. A first build can take a long time: from about 5 minutes to more than an hour, depending on the app and the computer. The computer may be busy and its fan loud. Many lines starting with \"Compiling\" scroll past. Lines starting with \"warning\" are normal. It asks no questions.",
+    "how_to_tell": "It has worked when the last line starts with \"Finished\" and no line starts with \"error\".",
+    "env": []
+  },
+  "script": {
+    "status": "script",
+    "file_name": "Get ready for SolidCraft.sh",
+    "file_path": "/home/claude/setup-checker/sample-output/Get ready for SolidCraft.sh",
+    "how_to_start": [
+      "Open a terminal window (how to do this is explained under \"How to paste a command\").",
+      "Copy the command below and paste it into the terminal window.",
+      "Press Enter. The script explains what it will do before it does anything."
+    ],
+    "start_command": "bash '/home/claude/setup-checker/sample-output/Get ready for SolidCraft.sh'",
+    "steps": [
+      {
+        "number": 1,
+        "item_id": "gh-signed-in",
+        "title": "signing in to GitHub",
+        "what": "Signing in links the GitHub command tool on this computer to your account on GitHub.",
+        "why": "Without it, GitHub will not make your copy of the app or accept your fixes.",
+        "how_long": "a few minutes",
+        "asks": "You finish the sign-in yourself in your web browser: you need a GitHub account (make one at https://github.com/signup if you have none).",
+        "command": "gh auth login --web --git-protocol https"
+      },
+      {
+        "number": 2,
+        "item_id": "rust-pinned",
+        "title": "installing Rust 1.99.1 (the exact version SolidCraft asks for)",
+        "what": "This is the one exact version of Rust that SolidCraft asks for (a \"pinned\" version).",
+        "why": "Without it, the first build of the app stops to download it first, which adds several minutes. Nothing else goes wrong.",
+        "how_long": "about 2 to 10 minutes",
+        "asks": "Nothing.",
+        "command": "rustup toolchain install 1.99.1 --profile minimal --component rustfmt,clippy --target wasm32-unknown-unknown"
+      },
+      {
+        "number": 3,
+        "item_id": "source-code",
+        "title": "making your own public copy of SolidCraft on GitHub and downloading its code",
+        "what": "SolidCraft's code, downloaded to this computer (a \"clone\") from your own copy on GitHub.",
+        "why": "Without it, there is nothing for you or your assistant to change, build or try.",
+        "how_long": "from under a minute to several minutes",
+        "asks": "Nothing.",
+        "command": "mkdir -p \"/tmp/setupcheck-sample-src\"\ncd \"/tmp/setupcheck-sample-src\"\ngh repo fork tangency-labs/solidcraft --clone"
+      },
+      {
+        "number": 4,
+        "item_id": "tool-trunk",
+        "title": "installing Trunk (web build tool)",
+        "what": "Trunk (web build tool) is a tool that SolidCraft uses.",
+        "why": "Builds the optional web version of SolidCraft.",
+        "how_long": "about 5 to 20 minutes",
+        "asks": "Nothing.",
+        "command": "cargo install trunk --locked"
+      },
+      {
+        "number": 5,
+        "item_id": "build",
+        "title": "building SolidCraft",
+        "what": "Building turns SolidCraft's code into a program on this computer.",
+        "why": "Without a build that works, you cannot try SolidCraft or check that your changes work.",
+        "how_long": "from about 5 minutes to more than an hour",
+        "asks": "Whether to build now: yes or no. Building can take a long time.",
+        "command": "cd \"/tmp/setupcheck-sample-src/solidcraft\"\ncargo build --release -p solidcraft"
+      }
+    ],
+    "not_done_by_script": [],
+    "refused_reason": null
+  },
+  "groups": [
+    {
+      "id": "computer",
+      "title": "Your computer",
+      "items": [
+        {
+          "id": "operating-system",
+          "name": "Operating system",
+          "what": "The operating system is the main program that runs this computer (Windows, macOS or Linux).",
+          "why": "Without knowing it, the checker cannot give the right install commands for this computer.",
+          "status": "ready",
+          "found": "Ubuntu 24.04.5 LTS — Debian or Ubuntu type (apt)",
+          "optional": false,
+          "fix": null
+        },
+        {
+          "id": "chip",
+          "name": "Chip type",
+          "what": "The chip (the processor) is the part of the computer that runs programs.",
+          "why": "Without knowing it, the checker could suggest a version of a tool that does not run on this computer.",
+          "status": "ready",
+          "found": "Intel or AMD, 64-bit (x86_64)",
+          "optional": false,
+          "fix": null
+        },
+        {
+          "id": "disk-space",
+          "name": "Free disk space",
+          "what": "Free disk space is how much room is left on the drive where the app's code will be kept.",
+          "why": "Without enough free space, downloading or building the app stops part way with an error.",
+          "status": "ready",
+          "found": "56 GB free on the drive of /tmp/setupcheck-sample-src. The app file does not say how much is needed.",
+          "optional": false,
+          "fix": null
+        },
+        {
+          "id": "memory",
+          "name": "Memory",
+          "what": "Memory (RAM) is the computer's working space while programs run.",
+          "why": "With too little memory, building the app is very slow or stops part way.",
+          "status": "ready",
+          "found": "8 GB. The app file does not say how much is needed.",
+          "optional": false,
+          "fix": null
+        },
+        {
+          "id": "reach-github",
+          "name": "Can reach GitHub",
+          "what": "GitHub (github.com) is the website where the app's code is kept and where fixes are sent.",
+          "why": "Without it, the app's code cannot be downloaded and your fixes cannot be sent.",
+          "status": "ready",
+          "found": "github.com answered.",
+          "optional": false,
+          "fix": null
+        },
+        {
+          "id": "reach-crates",
+          "name": "Can reach the Rust package site",
+          "what": "crates.io is the website that Rust downloads shared pieces of code from.",
+          "why": "Without it, building the app fails, because the build cannot download the shared pieces of code it needs.",
+          "status": "ready",
+          "found": "index.crates.io answered.",
+          "optional": false,
+          "fix": null
+        }
+      ]
+    },
+    {
+      "id": "git",
+      "title": "Git and GitHub",
+      "items": [
+        {
+          "id": "git",
+          "name": "Git",
+          "what": "Git is the program that keeps track of every change to the app's code and copies it to and from GitHub.",
+          "why": "Without Git, the app's code cannot be downloaded, and your changes cannot be saved or sent.",
+          "status": "ready",
+          "found": "Version 2.43.0.",
+          "optional": false,
+          "fix": null
+        },
+        {
+          "id": "git-name",
+          "name": "Your name in Git",
+          "what": "Your name in Git is the name written on every change you make.",
+          "why": "Without it, Git refuses to save your changes. It is shown publicly on GitHub with each change.",
+          "status": "ready",
+          "found": "Set to Claude.",
+          "optional": false,
+          "fix": null
+        },
+        {
+          "id": "git-email",
+          "name": "Your email in Git",
+          "what": "Your email in Git is the email address written on every change you make.",
+          "why": "Without it, Git refuses to save your changes. It is shown publicly on GitHub with each change.",
+          "status": "ready",
+          "found": "Set to noreply@anthropic.com.",
+          "optional": false,
+          "fix": null
+        },
+        {
+          "id": "gh",
+          "name": "GitHub command tool (gh)",
+          "what": "The GitHub command tool (called gh) lets you and your assistant work with GitHub from a terminal window.",
+          "why": "Without it, you and your assistant cannot make your copy of the app or send your fixes from a terminal window.",
+          "status": "ready",
+          "found": "gh version 2.89.0 (2026-03-26)",
+          "optional": false,
+          "fix": null
+        },
+        {
+          "id": "gh-signed-in",
+          "name": "Signed in to GitHub",
+          "what": "Signing in links the GitHub command tool on this computer to your account on GitHub.",
+          "why": "Without it, GitHub will not make your copy of the app or accept your fixes.",
+          "status": "missing",
+          "found": "Not signed in.",
+          "optional": false,
+          "fix": {
+            "advice": "Sign in to GitHub yourself. If you have no GitHub account yet, make one first at https://github.com/signup. The checker never signs in for you and never sees your password.",
+            "steps": [
+              "Open a terminal window (how to do this is explained under \"How to paste a command\").",
+              "Copy the command under \"Command to copy\" and paste it into the terminal window.",
+              "Press Enter to run it.",
+              "Wait until it has finished: the line you can type on comes back at the bottom of the window."
+            ],
+            "what_happens": "It shows a one-time code of eight letters and numbers, and asks you to press Enter to open github.com in your web browser. In the browser, sign in to GitHub if asked, type or paste the code, and click Authorize. It may first ask \"Authenticate Git with your GitHub credentials?\": type Y and press Enter.",
+            "how_to_tell": "It has worked when the terminal window says \"Logged in as\" followed by your GitHub name. Then check again: copy the command under \"Check again\" and run it in a terminal window. This item then shows \"Ready\".",
+            "command": "gh auth login --web --git-protocol https",
+            "more_commands": [
+              {
+                "label": "Check again",
+                "command": "/home/claude/setup-checker/target/release/setupcheck /home/claude/setup-checker/apps/solidcraft.toml --source-folder /tmp/setupcheck-sample-src"
+              }
+            ],
+            "covered_by": null,
+            "install": null,
+            "do_it_yourself": "gh auth login --web --git-protocol https",
+            "link": "https://github.com/signup"
+          }
+        },
+        {
+          "id": "fork",
+          "name": "Your own copy of the app on GitHub (a \"fork\")",
+          "what": "Your own copy of SolidCraft on GitHub (a \"fork\") is a copy of the app's project under your own GitHub account.",
+          "why": "Without it, your fixes have nowhere to go: you cannot change the app's own project on GitHub directly.",
+          "status": "needs-attention",
+          "found": "This cannot be checked until you are signed in to GitHub.",
+          "optional": false,
+          "fix": {
+            "advice": "Sign in to GitHub first. Nothing else to do here.",
+            "steps": [
+              "Do the step \"Signed in to GitHub\" instead.",
+              "Then check again."
+            ],
+            "what_happens": "",
+            "how_to_tell": "When you have done the steps above, check again: copy the command under \"Check again\" and run it in a terminal window. This item then shows \"Ready\".",
+            "command": null,
+            "more_commands": [
+              {
+                "label": "Check again",
+                "command": "/home/claude/setup-checker/target/release/setupcheck /home/claude/setup-checker/apps/solidcraft.toml --source-folder /tmp/setupcheck-sample-src"
+              }
+            ],
+            "covered_by": "gh-signed-in",
+            "install": null,
+            "do_it_yourself": null,
+            "link": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "build-tools",
+      "title": "Build tools",
+      "items": [
+        {
+          "id": "package-installer",
+          "name": "Linux program installer",
+          "what": "Your Linux system's own program installer (apt, dnf or pacman) installs programs and the shared code they use.",
+          "why": "Without it, the checker cannot install missing tools for you; each would have to be installed by hand.",
+          "status": "ready",
+          "found": "Debian or Ubuntu type (apt)",
+          "optional": false,
+          "fix": null
+        },
+        {
+          "id": "rustup",
+          "name": "Rust installer (rustup)",
+          "what": "Rustup is Rust's own installer and version keeper.",
+          "why": "Without it, Rust cannot be installed or kept at the version the app needs.",
+          "status": "ready",
+          "found": "rustup 1.28.2 (e4f3ad6f8 2025-04-28)",
+          "optional": false,
+          "fix": null
+        },
+        {
+          "id": "rustc",
+          "name": "Rust compiler (rustc)",
+          "what": "The Rust compiler (rustc) is the program that turns Rust code into a working program.",
+          "why": "Without it, the app's code cannot be turned into a program.",
+          "status": "ready",
+          "found": "Version 1.97.0 (SolidCraft needs 1.95.0 or newer).",
+          "optional": false,
+          "fix": null
+        },
+        {
+          "id": "cargo",
+          "name": "Rust build tool (cargo)",
+          "what": "Cargo is Rust's build tool. It downloads the pieces of shared code an app uses and builds the app.",
+          "why": "Without it, the app cannot be built.",
+          "status": "ready",
+          "found": "cargo 1.97.0 (c980f4866 2026-06-30)",
+          "optional": false,
+          "fix": null
+        },
+        {
+          "id": "rust-pinned",
+          "name": "Rust 1.99.1 (the exact version SolidCraft asks for)",
+          "what": "This is the one exact version of Rust that SolidCraft asks for (a \"pinned\" version).",
+          "why": "Without it, the first build of the app stops to download it first, which adds several minutes. Nothing else goes wrong.",
+          "status": "needs-attention",
+          "found": "Not installed yet.",
+          "optional": false,
+          "fix": {
+            "advice": "Rust's installer normally fetches this by itself the first time the app is built. Installing it now saves that wait.",
+            "steps": [
+              "Open a terminal window (how to do this is explained under \"How to paste a command\").",
+              "Copy the command under \"Command to copy\" and paste it into the terminal window.",
+              "Press Enter to run it.",
+              "Wait until it has finished: the line you can type on comes back at the bottom of the window."
+            ],
+            "what_happens": "It downloads parts of Rust from the internet (often a few hundred megabytes). It usually takes 2 to 10 minutes. Lines showing the download progress appear; that is normal. It asks no questions.",
+            "how_to_tell": "It has worked when the line you can type on comes back and no line starts with \"error\". Then check again: copy the command under \"Check again\" and run it in a terminal window. This item then shows \"Ready\".",
+            "command": "rustup toolchain install 1.99.1 --profile minimal --component rustfmt,clippy --target wasm32-unknown-unknown",
+            "more_commands": [
+              {
+                "label": "Check again",
+                "command": "/home/claude/setup-checker/target/release/setupcheck /home/claude/setup-checker/apps/solidcraft.toml --source-folder /tmp/setupcheck-sample-src"
+              }
+            ],
+            "covered_by": null,
+            "install": {
+              "installer": "rustup",
+              "program": "rustup",
+              "args": [
+                "toolchain",
+                "install",
+                "1.99.1",
+                "--profile",
+                "minimal",
+                "--component",
+                "rustfmt,clippy",
+                "--target",
+                "wasm32-unknown-unknown"
+              ],
+              "asks_for_password": false,
+              "text": "rustup toolchain install 1.99.1 --profile minimal --component rustfmt,clippy --target wasm32-unknown-unknown",
+              "run_in": null,
+              "what_happens": "It downloads parts of Rust from the internet (often a few hundred megabytes). It usually takes 2 to 10 minutes. Lines showing the download progress appear; that is normal. It asks no questions.",
+              "how_to_tell": "It has worked when the line you can type on comes back and no line starts with \"error\".",
+              "env": []
+            },
+            "do_it_yourself": null,
+            "link": null
+          }
+        },
+        {
+          "id": "rust-component-rustfmt",
+          "name": "Rust part: rustfmt",
+          "what": "An extra part of Rust (a \"component\") called rustfmt.",
+          "why": "Without it, the code cannot be laid out in the app's agreed style before you send a fix.",
+          "status": "needs-attention",
+          "found": "This comes with Rust 1.99.1 (see that item).",
+          "optional": false,
+          "fix": {
+            "advice": "Nothing to do here. This is installed together with Rust 1.99.1.",
+            "steps": [
+              "Nothing to do here. Do the step for Rust 1.99.1 instead."
+            ],
+            "what_happens": "",
+            "how_to_tell": "When you have done the steps above, check again: copy the command under \"Check again\" and run it in a terminal window. This item then shows \"Ready\".",
+            "command": null,
+            "more_commands": [
+              {
+                "label": "Check again",
+                "command": "/home/claude/setup-checker/target/release/setupcheck /home/claude/setup-checker/apps/solidcraft.toml --source-folder /tmp/setupcheck-sample-src"
+              }
+            ],
+            "covered_by": "rust-pinned",
+            "install": null,
+            "do_it_yourself": null,
+            "link": null
+          }
+        },
+        {
+          "id": "rust-component-clippy",
+          "name": "Rust part: clippy",
+          "what": "An extra part of Rust (a \"component\") called clippy.",
+          "why": "Without it, the checks for common mistakes that the app's makers use cannot be run.",
+          "status": "needs-attention",
+          "found": "This comes with Rust 1.99.1 (see that item).",
+          "optional": false,
+          "fix": {
+            "advice": "Nothing to do here. This is installed together with Rust 1.99.1.",
+            "steps": [
+              "Nothing to do here. Do the step for Rust 1.99.1 instead."
+            ],
+            "what_happens": "",
+            "how_to_tell": "When you have done the steps above, check again: copy the command under \"Check again\" and run it in a terminal window. This item then shows \"Ready\".",
+            "command": null,
+            "more_commands": [
+              {
+                "label": "Check again",
+                "command": "/home/claude/setup-checker/target/release/setupcheck /home/claude/setup-checker/apps/solidcraft.toml --source-folder /tmp/setupcheck-sample-src"
+              }
+            ],
+            "covered_by": "rust-pinned",
+            "install": null,
+            "do_it_yourself": null,
+            "link": null
+          }
+        },
+        {
+          "id": "rust-target-wasm32-unknown-unknown",
+          "name": "Rust support for web browsers (wasm32-unknown-unknown)",
+          "what": "Support in Rust for building programs for another kind of system (a \"target\"), here wasm32-unknown-unknown.",
+          "why": "Without it, building SolidCraft stops with an error, because it is also built for web browsers (wasm32-unknown-unknown).",
+          "status": "needs-attention",
+          "found": "This comes with Rust 1.99.1 (see that item).",
+          "optional": false,
+          "fix": {
+            "advice": "Nothing to do here. This is installed together with Rust 1.99.1.",
+            "steps": [
+              "Nothing to do here. Do the step for Rust 1.99.1 instead."
+            ],
+            "what_happens": "",
+            "how_to_tell": "When you have done the steps above, check again: copy the command under \"Check again\" and run it in a terminal window. This item then shows \"Ready\".",
+            "command": null,
+            "more_commands": [
+              {
+                "label": "Check again",
+                "command": "/home/claude/setup-checker/target/release/setupcheck /home/claude/setup-checker/apps/solidcraft.toml --source-folder /tmp/setupcheck-sample-src"
+              }
+            ],
+            "covered_by": "rust-pinned",
+            "install": null,
+            "do_it_yourself": null,
+            "link": null
+          }
+        },
+        {
+          "id": "system-compiler",
+          "name": "C compiler",
+          "what": "The system compiler and linker are the programs that turn code into a working program on this kind of computer.",
+          "why": "Without it, every Rust build stops at the end with an error about a missing linker.",
+          "status": "ready",
+          "found": "Installed.",
+          "optional": false,
+          "fix": null
+        },
+        {
+          "id": "pkg-config",
+          "name": "pkg-config",
+          "what": "pkg-config is a small helper program that tells a build where the system's shared code is.",
+          "why": "Without it, a build cannot find the system's shared code and stops with an error.",
+          "status": "ready",
+          "found": "Installed.",
+          "optional": false,
+          "fix": null
+        },
+        {
+          "id": "tool-trunk",
+          "name": "Trunk (web build tool)",
+          "what": "Trunk (web build tool) is a tool that SolidCraft uses.",
+          "why": "Builds the optional web version of SolidCraft.",
+          "status": "needs-attention",
+          "found": "Not found on this computer.",
+          "optional": true,
+          "fix": {
+            "advice": "Install Trunk (web build tool).",
+            "steps": [
+              "Open a terminal window (how to do this is explained under \"How to paste a command\").",
+              "Copy the command under \"Command to copy\" and paste it into the terminal window.",
+              "Press Enter to run it.",
+              "Wait until it has finished: the line you can type on comes back at the bottom of the window."
+            ],
+            "what_happens": "It downloads the tool's code and builds it on this computer. This can take 5 to 20 minutes. Many lines starting with \"Compiling\" scroll past, and the computer may be busy and its fan loud. That is normal. It asks no questions.",
+            "how_to_tell": "It has worked when one of the last lines starts with \"Installed package\" and no line starts with \"error\". Then check again: copy the command under \"Check again\" and run it in a terminal window. This item then shows \"Ready\".",
+            "command": "cargo install trunk --locked",
+            "more_commands": [
+              {
+                "label": "Check again",
+                "command": "/home/claude/setup-checker/target/release/setupcheck /home/claude/setup-checker/apps/solidcraft.toml --source-folder /tmp/setupcheck-sample-src"
+              }
+            ],
+            "covered_by": null,
+            "install": {
+              "installer": "cargo",
+              "program": "cargo",
+              "args": [
+                "install",
+                "trunk",
+                "--locked"
+              ],
+              "asks_for_password": false,
+              "text": "cargo install trunk --locked",
+              "run_in": null,
+              "what_happens": "It downloads the tool's code and builds it on this computer. This can take 5 to 20 minutes. Many lines starting with \"Compiling\" scroll past, and the computer may be busy and its fan loud. That is normal. It asks no questions.",
+              "how_to_tell": "It has worked when one of the last lines starts with \"Installed package\" and no line starts with \"error\".",
+              "env": []
+            },
+            "do_it_yourself": null,
+            "link": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "source",
+      "title": "SolidCraft's source code",
+      "items": [
+        {
+          "id": "source-folder",
+          "name": "Folder for the source code",
+          "what": "The folder on this computer where SolidCraft's code will be kept, in a folder of its own.",
+          "why": "Without it, the checker does not know where to put SolidCraft's code.",
+          "status": "ready",
+          "found": "/tmp/setupcheck-sample-src (it does not exist yet; it will be made when the code is downloaded).",
+          "optional": false,
+          "fix": null
+        },
+        {
+          "id": "source-code",
+          "name": "SolidCraft's source code",
+          "what": "SolidCraft's code, downloaded to this computer (a \"clone\") from your own copy on GitHub.",
+          "why": "Without it, there is nothing for you or your assistant to change, build or try.",
+          "status": "needs-attention",
+          "found": "Not downloaded yet. It will go in /tmp/setupcheck-sample-src/solidcraft.",
+          "optional": false,
+          "fix": {
+            "advice": "Make your own public copy of SolidCraft on GitHub (a \"fork\") and download the code to this computer (a \"clone\"), into /tmp/setupcheck-sample-src/solidcraft. The copy on GitHub is public, like the app itself. Sign in to GitHub first: you must be signed in before your copy can be made.",
+            "steps": [
+              "Do the step \"Signed in to GitHub\" first (it comes earlier in \"What is missing from this computer\").",
+              "Open a terminal window (how to do this is explained under \"How to paste a command\").",
+              "Copy the 3 lines under \"Command to copy\" and paste them into the terminal window.",
+              "Press Enter to run them.",
+              "Wait until it has finished: the line you can type on comes back at the bottom of the window."
+            ],
+            "what_happens": "The first line makes the folder (if it already exists, nothing happens). The second line moves the terminal window into it. The third line makes your own copy of the app on GitHub (a \"fork\") if you do not have one yet, then downloads the code to this computer (a \"clone\"), into a new folder named after the app. It asks no questions. It takes from under a minute to several minutes, depending on the size of the app and your internet connection. Lines such as \"Cloning into\" and \"Receiving objects\" show the progress; that is normal.",
+            "how_to_tell": "It has worked when it says that it cloned your copy (for example \"Cloned fork\") and no line starts with \"error\" or \"failed\". Then check again: copy the command under \"Check again\" and run it in a terminal window. This item then shows \"Ready\".",
+            "command": "mkdir -p \"/tmp/setupcheck-sample-src\"\ncd \"/tmp/setupcheck-sample-src\"\ngh repo fork tangency-labs/solidcraft --clone",
+            "more_commands": [
+              {
+                "label": "Check again",
+                "command": "/home/claude/setup-checker/target/release/setupcheck /home/claude/setup-checker/apps/solidcraft.toml --source-folder /tmp/setupcheck-sample-src"
+              }
+            ],
+            "covered_by": null,
+            "install": null,
+            "do_it_yourself": "mkdir -p \"/tmp/setupcheck-sample-src\"\ncd \"/tmp/setupcheck-sample-src\"\ngh repo fork tangency-labs/solidcraft --clone",
+            "link": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "build",
+      "title": "Build and try SolidCraft",
+      "items": [
+        {
+          "id": "build",
+          "name": "Build and try SolidCraft",
+          "what": "Building turns SolidCraft's code into a program on this computer.",
+          "why": "Without a build that works, you cannot try SolidCraft or check that your changes work.",
+          "status": "needs-attention",
+          "found": "The code is not downloaded yet, so it cannot be built.",
+          "optional": false,
+          "fix": {
+            "advice": "The code must be downloaded before SolidCraft can be built. Nothing to type here.",
+            "steps": [
+              "First download the code: do the step \"SolidCraft's source code\" (it comes just before this one).",
+              "Then check again. This step will then show how to build the app and start it."
+            ],
+            "what_happens": "",
+            "how_to_tell": "When you have done the steps above, check again: copy the command under \"Check again\" and run it in a terminal window. This item then shows \"Ready\".",
+            "command": null,
+            "more_commands": [
+              {
+                "label": "Check again",
+                "command": "/home/claude/setup-checker/target/release/setupcheck /home/claude/setup-checker/apps/solidcraft.toml --source-folder /tmp/setupcheck-sample-src"
+              }
+            ],
+            "covered_by": null,
+            "install": null,
+            "do_it_yourself": null,
+            "link": null
+          }
+        }
+      ]
+    }
+  ]
+}

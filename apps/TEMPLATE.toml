@@ -1,0 +1,178 @@
+# App file template for setupcheck.
+#
+# Copy this file, name it after your app (for example myapp.toml), and fill it in.
+# setupcheck reads it and checks a computer against it. The program knows nothing
+# about your app except what is written here.
+#
+# Rules:
+# - This file holds names, versions and links only. It can never contain a
+#   command to run: setupcheck builds every install command itself, from its own
+#   fixed list of installers.
+# - Package names may only use letters, digits and  . _ + - @
+#   (winget: only . - + ; apt may add :architecture ; no / anywhere, so no Homebrew taps)
+# - Versions are written as numbers with dots: 20, 1.95, 1.99.1
+# - Every link must start with https://github.com/
+# - Leave a field out (or the list empty) when you do not know it. Do not guess.
+#   A comment saying "not yet known" helps the next person.
+
+# The version of this file's layout. Must be 1.
+format = 1
+
+[app]
+# The app's name, as people know it.
+name = "MyApp"
+# One line saying what the app is.
+description = "A short sentence about what MyApp does."
+
+[links]
+# The app's repository on GitHub: exactly https://github.com/<owner>/<repo>.
+repository = "https://github.com/OWNER/REPO"
+# The app's list of issues.
+issues = "https://github.com/OWNER/REPO/issues"
+# The guide for people who want to contribute.
+contributor_guide = "https://github.com/OWNER/REPO/blob/main/CONTRIBUTING.md"
+
+# Other repositories the build downloads (for example shared libraries).
+# Repeat the block for each one. Delete the block if there are none.
+[[links.build_dependencies]]
+url = "https://github.com/OWNER/SHARED-LIBS"
+for = "Shared Rust libraries that MyApp is built from."
+
+# Other useful links (for example shared contributor rules). Optional.
+[[links.other]]
+url = "https://github.com/OWNER/RULES"
+for = "Rules every contributor follows."
+
+[rust]
+# The oldest Rust version that builds the app (rust-version in Cargo.toml).
+minimum = "1.95"
+# The exact Rust version the app pins in rust-toolchain.toml, if it pins one.
+# Delete this line if the app does not pin a version.
+pinned = "1.99.1"
+# Extra parts of Rust the app needs (for example clippy, rustfmt).
+components = ["clippy", "rustfmt"]
+# Extra build targets the app always needs (for example wasm32-unknown-unknown).
+targets = []
+# Build targets only needed for optional builds. A missing one is shown as
+# "needs attention", never as "missing".
+optional_targets = []
+
+# One [[tools]] block per extra tool. Delete them all if there are none.
+[[tools]]
+# A short id, unique in this file (letters, digits, - and _).
+id = "node"
+# The tool's name, as a person would know it.
+name = "Node.js"
+# Why the app needs it, in one plain sentence.
+why = "Builds the parts of the app that run in its window."
+# How setupcheck finds the tool. Give exactly one of these two:
+#   program = the program's name
+#   cargo_subcommand = the name of a cargo add-on (cargo <name>)
+# setupcheck reads the version only of tools on its own built-in list (see the
+# README). Any other tool is only looked for, never started, so a minimum version
+# for it cannot be confirmed and shows as "needs attention".
+program = "node"
+# The oldest version that works. Optional.
+min_version = "20"
+# A version the app's own guide says works. Optional, shown to the person.
+# For tools installed with cargo_crate, this exact version is installed.
+known_good = "24.13.0"
+# true if the app builds without it (for example a tool for an optional web build).
+optional = false
+
+# Where the tool comes from on each system. Package names only.
+# If cargo_crate is given it is used on every system ("cargo install <name> --locked").
+# Otherwise the package for this system's installer is used. Leave out any you do not know.
+[tools.install]
+winget = "OpenJS.NodeJS.LTS"   # Windows: winget id
+brew = "node"                   # macOS: Homebrew name
+apt = "nodejs"                  # Debian, Ubuntu and similar
+dnf = "nodejs"                  # Fedora, Red Hat and similar
+pacman = "nodejs"               # Arch and similar
+# cargo_crate = "some-tool"
+
+# System libraries needed to build, per system. setupcheck checks which are
+# installed and offers one command for the missing ones.
+[system.windows]
+winget = []
+
+[system.macos]
+brew = []
+
+[system.linux]
+apt = []      # for example "libssl-dev"
+dnf = []      # for example "openssl-devel"
+pacman = []   # for example "openssl"
+
+[resources]
+# Free disk space needed, in gigabytes. 0 means not known.
+disk_gb = 0
+# Memory needed, in gigabytes. 0 means not known.
+memory_gb = 0
+
+# The app's own commands, used once its code is downloaded to the person's
+# source folder. Every line and every block is optional; leave out what you do
+# not know. Lists hold separate words, never a whole command line.
+#
+# 1. Commands setupcheck itself may run (after asking): only cargo check and
+#    cargo build. After the first word, only: -p <package> (any number of
+#    times), --bin <name>, --profile <name>, --features <a,b>, --release,
+#    --locked, --workspace, --all-features, --no-default-features.
+#    Settings (environment variables): only SQLX_OFFLINE (true or false) and
+#    CARGO_BUILD_JOBS (a number from 1 to 256). No setting may hold a path.
+[build]
+check_args = ["check", "-p", "myapp"]                         # first word: check
+check_env = { SQLX_OFFLINE = "true" }                          # optional settings
+build_args = ["build", "--release", "-p", "myapp", "-p", "myapp-cli"]   # first word: build
+build_env = { CARGO_BUILD_JOBS = "1" }                         # optional settings
+
+# 2. Steps only SHOWN to the person, in order: how to start the app and how to
+#    run its tests. setupcheck never runs these. Each step is a [[build.start]]
+#    or [[build.test]] block with exactly one of:
+#      cargo  = cargo's words: first run, test, xtask, nextest or tauri, then
+#               plain flags (--sample) and plain words (ci, models, 7990) only
+#      script = a script inside the app's own folder, as a path with / such as
+#               "script/myapp/dev.sh" (no .. and no leading / or ./); it is shown
+#               as ./script/myapp/dev.sh, or .\script\myapp\dev.ps1 on Windows
+#    and optionally:
+#      app_words     = words for the app itself, written after "--" (cargo steps)
+#      env           = settings, from the same short list as above (cargo steps)
+#      note          = a short plain note shown with the step (for example to
+#                      say that a file name can be added; do not put a made-up
+#                      file name in app_words)
+#      systems       = ["windows"], ["macos", "linux"], ... (missing: all)
+#      keeps_running = true when the step keeps running and the next step must
+#                      go in a new terminal window
+
+# A step before starting, then starting with words for the app:
+[[build.start]]
+cargo = ["xtask", "models"]
+
+[[build.start]]
+cargo = ["run", "--release", "-p", "myapp"]
+app_words = ["--sample"]
+note = "To open one of your own files, add its name after --sample."
+
+# Starting through the project's own script, different per system:
+#   [[build.start]]
+#   script = "script/myapp/unix_dev.sh"
+#   systems = ["macos", "linux"]
+#
+#   [[build.start]]
+#   script = "script/myapp/windows_frontend_dev.ps1"
+#   systems = ["windows"]
+#   keeps_running = true
+#
+#   [[build.start]]
+#   script = "script/myapp/windows_rust_dev.ps1"
+#   systems = ["windows"]
+
+# Running the tests through the project's own tool:
+[[build.test]]
+cargo = ["xtask", "test"]
+
+# Older, shorter forms, still accepted:
+#   run_args = ["run", "-p", "myapp"]     (one start step; [[build.start]] wins)
+#   test_args = ["test", "-p", "myapp"]   (one test step; [[build.test]] wins)
+#   [deep_check]
+#   cargo_args = ["check", "-p", "myapp", "--locked"]   (the check command)

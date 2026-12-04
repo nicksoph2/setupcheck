@@ -1,0 +1,122 @@
+# App file for CADCraft, for setupcheck.
+# Facts read from github.com/storytold/cadcraft on 4 December 2026:
+# README.md, AGENTS.md, Cargo.toml files and .github/workflows/ci.yml.
+
+format = 1
+
+[app]
+name = "CADCraft"
+# README.md tagline.
+description = "Computer-aided design and drafting: an open-source, modern 2D and 3D CAD application, built in pure Rust."
+
+[links]
+repository = "https://github.com/storytold/cadcraft"
+issues = "https://github.com/storytold/cadcraft/issues"
+# The repository has no CONTRIBUTING.md or development guide; AGENTS.md holds the rules and facts.
+contributor_guide = "https://github.com/storytold/cadcraft/blob/main/AGENTS.md"
+
+# Cargo.toml: git dependencies on storytold/craft-libs, and storytold's copies of egui and winit.
+[[links.build_dependencies]]
+url = "https://github.com/storytold/craft-libs"
+for = "Shared Rust libraries that CADCraft is built from."
+
+[[links.build_dependencies]]
+url = "https://github.com/storytold/egui"
+for = "storytold's copy of the egui interface library, used in place of the published one."
+
+[[links.build_dependencies]]
+url = "https://github.com/storytold/winit"
+for = "storytold's copy of the winit window library, used in place of the published one."
+
+# crates/io/Cargo.toml: a test-only (dev) dependency on storytold's copy of acadrust.
+[[links.build_dependencies]]
+url = "https://github.com/storytold/acadrust"
+for = "DWG reading library, used only when the tests are built."
+
+# AGENTS.md: shared rules for the storytold apps.
+[[links.other]]
+url = "https://github.com/storytold/craft-contrib"
+for = "Shared rules for contributors to the storytold apps."
+
+# README.md: craft-fonts is an optional build input.
+[[links.other]]
+url = "https://github.com/storytold/craft-fonts"
+for = "Optional: Japanese and Arabic fonts embedded in builds that use it (not needed to build)."
+
+# README.md (Interface languages): the language catalogs are kept in storytold/craft-i18n.
+# The repository's documents read here do not say whether a build needs it; it is not a Cargo dependency.
+[[links.other]]
+url = "https://github.com/storytold/craft-i18n"
+for = "The interface language catalogs (translations)."
+
+[rust]
+# Cargo.toml: rust-version = "1.95" (README.md: "requires Rust 1.95 or later"). No rust-toolchain file.
+minimum = "1.95"
+components = []
+targets = []
+# Not yet known: README.md's web build (trunk serve) does not name the Rust target it needs.
+optional_targets = []
+
+[[tools]]
+id = "trunk"
+name = "Trunk (web build tool)"
+why = "Builds the optional web version of CADCraft."
+program = "trunk"
+optional = true
+# README.md: "The web build: cd apps/cadcraft-web && trunk serve (needs trunk)". No version or install command is given.
+
+[system.windows]
+# Not yet known: the repository does not list Windows system packages.
+winget = []
+
+[system.macos]
+# Not yet known: the repository does not list Homebrew packages for building.
+brew = []
+
+[system.linux]
+# From .github/workflows/ci.yml (the packages its Ubuntu gate installs).
+# pkg-config is left out here because setupcheck always checks it on Linux.
+apt = [
+  "libxkbcommon-dev",
+  "libwayland-dev",
+  "libx11-dev",
+  "libxcb1-dev",
+  "libxcursor-dev",
+  "libxrandr-dev",
+  "libxi-dev",
+  "libfontconfig1-dev",
+  "libfreetype-dev",
+  "mesa-vulkan-drivers",
+  "libgl1-mesa-dev",
+]
+# Not yet known: the repository gives no dnf or pacman build packages.
+dnf = []
+pacman = []
+
+[resources]
+# Not yet known: the repository does not say how much disk space or memory a build needs.
+disk_gb = 0
+memory_gb = 0
+
+[deep_check]
+# README.md: "cargo run --release -p cadcraft -- --sample" builds the app. A check is quicker.
+cargo_args = ["check", "-p", "cadcraft", "--locked"]
+
+[build]
+# check_args: left out. The repository documents state no plain "cargo check" command;
+# setupcheck uses the [deep_check] section above instead.
+# README.md (Fonts): "CRAFT_FONTS_DIR=<absolute path to a checkout> cargo build --release".
+# CRAFT_FONTS_DIR holds a folder path, so it is left out here; see the note on the start step.
+build_args = ["build", "--release"]
+
+# README.md (Quick start): "cargo run --release -p cadcraft -- --sample  # opens the sample drawing".
+[[build.start]]
+cargo = ["run", "--release", "-p", "cadcraft"]
+app_words = ["--sample"]
+note = "Optional: to build in Japanese and Arabic fonts, download storytold/craft-fonts and set CRAFT_FONTS_DIR to its full path before building. Without it CADCraft uses your computer's own fonts."
+
+# README.md: "cargo xtask ci checks formatting, clippy, tests, asset attribution, the crate layering
+# and the wasm build"; AGENTS.md: "cargo test -p <crate>" for the crates you changed.
+[[build.test]]
+cargo = ["xtask", "ci"]
+note = "Runs every check, tests included. For only the crates you changed: cargo test -p followed by the crate's name."

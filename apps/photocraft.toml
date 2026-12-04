@@ -1,0 +1,138 @@
+# App file for PhotoCraft, for setupcheck.
+# Facts read from github.com/storytold/photocraft on 4 December 2026:
+# README.md, docs/development.md, docs/contributing.md, rust-toolchain.toml, Cargo.toml
+# and .github/workflows/ci.yml.
+
+format = 1
+
+[app]
+name = "PhotoCraft"
+# README.md tagline.
+description = "Image editing: an open-source, clean-room reimplementation of Adobe Photoshop, built in pure Rust."
+
+[links]
+repository = "https://github.com/storytold/photocraft"
+issues = "https://github.com/storytold/photocraft/issues"
+# docs/development.md: prerequisites, build, test and run.
+contributor_guide = "https://github.com/storytold/photocraft/blob/main/docs/development.md"
+
+# Cargo.toml: git dependencies on storytold/craft-libs, and storytold's copies of egui and winit.
+[[links.build_dependencies]]
+url = "https://github.com/storytold/craft-libs"
+for = "Shared Rust libraries that PhotoCraft is built from."
+
+[[links.build_dependencies]]
+url = "https://github.com/storytold/egui"
+for = "storytold's copy of the egui interface library, used in place of the published one."
+
+[[links.build_dependencies]]
+url = "https://github.com/storytold/winit"
+for = "storytold's copy of the winit window library, used in place of the published one."
+
+# docs/contributing.md: the rules for contributors.
+[[links.other]]
+url = "https://github.com/storytold/photocraft/blob/main/docs/contributing.md"
+for = "Rules for contributors: clean-room, tests, layering, style, commits."
+
+# AGENTS.md: shared rules for the storytold apps.
+[[links.other]]
+url = "https://github.com/storytold/craft-contrib"
+for = "Shared rules for contributors to the storytold apps."
+
+# README.md and docs/development.md: craft-fonts is an optional build input (not needed to build).
+[[links.other]]
+url = "https://github.com/storytold/craft-fonts"
+for = "Optional: Japanese fonts the release builds include (not needed to build)."
+
+# docs/development.md: craft-i18n is an optional build input (without it the interface is English only).
+[[links.other]]
+url = "https://github.com/storytold/craft-i18n"
+for = "Optional: interface translations (without it the interface is English only)."
+
+[rust]
+# Cargo.toml: rust-version = "1.95" (docs/development.md: the oldest release the sources support).
+minimum = "1.95"
+# rust-toolchain.toml: channel = "1.100.0", with clippy, rustfmt and the web target.
+# docs/development.md: rustup installs it, with the web target, on first use.
+pinned = "1.100.0"
+components = ["clippy", "rustfmt"]
+targets = ["wasm32-unknown-unknown"]
+optional_targets = []
+
+[[tools]]
+id = "trunk"
+name = "Trunk (web build tool)"
+why = "Builds the optional web version of PhotoCraft."
+program = "trunk"
+optional = true
+# docs/development.md (Web build): "brew install trunk  # or: cargo install trunk --locked". No version is given.
+[tools.install]
+cargo_crate = "trunk"
+
+[system.windows]
+# Not yet known: the repository does not list Windows system packages.
+# (docs/development.md asks for Visual Studio or the C++ Build Tools, which setupcheck checks itself.)
+winget = []
+
+[system.macos]
+# Not yet known: the repository does not list Homebrew packages for building.
+brew = []
+
+[system.linux]
+# docs/development.md (Prerequisites): the windowing, GL and GTK development packages.
+# .github/workflows/ci.yml also installs mesa-vulkan-drivers and libvulkan1, for the GPU tests.
+apt = [
+  "libxkbcommon-dev",
+  "libwayland-dev",
+  "libx11-dev",
+  "libxrandr-dev",
+  "libxi-dev",
+  "libgl1-mesa-dev",
+  "libgtk-3-dev",
+]
+# docs/development.md: Fedora/RHEL list.
+dnf = [
+  "libxkbcommon-devel",
+  "wayland-devel",
+  "libX11-devel",
+  "libXrandr-devel",
+  "libXi-devel",
+  "mesa-libGL-devel",
+  "gtk3-devel",
+]
+# docs/development.md: Arch list.
+pacman = [
+  "libxkbcommon",
+  "wayland",
+  "libx11",
+  "libxrandr",
+  "libxi",
+  "mesa",
+  "gtk3",
+]
+
+[resources]
+# Not yet known: the repository does not say how much disk space or memory a build needs.
+disk_gb = 0
+memory_gb = 0
+
+[deep_check]
+# README.md: "cargo run --release -p photocraft" builds the desktop app. A check is quicker.
+cargo_args = ["check", "-p", "photocraft", "--locked"]
+
+[build]
+# check_args: left out. The repository documents state no plain "cargo check" command;
+# setupcheck uses the [deep_check] section above instead.
+# build_args: left out. docs/development.md gives a build command only for the CLI
+# ("cargo build --release -p photocraft-cli"), not for the desktop app.
+
+# README.md: "cargo run --release -p photocraft -- image.psd  # the desktop app".
+# The image name there is an example and is left out (README.md / docs/development.md:
+# craft-fonts and craft-i18n are optional build inputs set with folder paths).
+[[build.start]]
+cargo = ["run", "--release", "-p", "photocraft"]
+note = "To open an image, add its file name after --. Optional: Japanese fonts (storytold/craft-fonts, CRAFT_FONTS_DIR) and translations (storytold/craft-i18n, CRAFT_I18N_DIR) are set with folder paths."
+
+# README.md: "cargo test --workspace  # the test suite".
+[[build.test]]
+cargo = ["test", "--workspace"]

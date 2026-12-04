@@ -1,0 +1,117 @@
+# App file for AniCraft, for setupcheck.
+# Facts read from github.com/storytold/AniCraft on 4 December 2026:
+# README.md, docs/development.md, docs/web.md, AGENTS.md, Cargo.toml and .github/workflows/ci.yml.
+
+format = 1
+
+[app]
+name = "AniCraft"
+# README.md tagline.
+description = "2D vector animation studio: an open-source, clean-room reimplementation of Adobe Animate, built in pure Rust."
+
+[links]
+# The Craft Wiki names the repository with this spelling (github.com/storytold/AniCraft).
+repository = "https://github.com/storytold/AniCraft"
+issues = "https://github.com/storytold/AniCraft/issues"
+# docs/development.md: build, run, test, fonts and sound.
+contributor_guide = "https://github.com/storytold/AniCraft/blob/main/docs/development.md"
+
+# Cargo.toml: git dependencies on storytold/craft-libs, and storytold's copies of egui and winit.
+[[links.build_dependencies]]
+url = "https://github.com/storytold/craft-libs"
+for = "Shared Rust libraries that AniCraft is built from."
+
+[[links.build_dependencies]]
+url = "https://github.com/storytold/egui"
+for = "storytold's copy of the egui interface library, used in place of the published one."
+
+[[links.build_dependencies]]
+url = "https://github.com/storytold/winit"
+for = "storytold's copy of the winit window library, used in place of the published one."
+
+# AGENTS.md: shared rules for the storytold apps.
+[[links.other]]
+url = "https://github.com/storytold/craft-contrib"
+for = "Shared rules for contributors to the storytold apps."
+
+# README.md: the interface typefaces come from craft-fonts, an optional build input.
+[[links.other]]
+url = "https://github.com/storytold/craft-fonts"
+for = "Optional: the interface typefaces (not needed to build; egui's built-in fonts are used without it)."
+
+[rust]
+# Cargo.toml: rust-version = "1.95". No rust-toolchain file, so no pinned version.
+minimum = "1.95"
+components = []
+targets = []
+# docs/web.md: the web build needs the wasm32-unknown-unknown target.
+optional_targets = ["wasm32-unknown-unknown"]
+
+[[tools]]
+id = "wasm-bindgen"
+name = "wasm-bindgen command tool"
+why = "Builds the optional web version of AniCraft."
+program = "wasm-bindgen"
+optional = true
+# docs/web.md: "cargo install wasm-bindgen-cli --version 0.2.129 --locked".
+known_good = "0.2.129"
+[tools.install]
+cargo_crate = "wasm-bindgen-cli"
+
+[[tools]]
+id = "ffmpeg"
+name = "ffmpeg"
+why = "Used only by the video import and export tests; they pass without it."
+program = "ffmpeg"
+optional = true
+# .github/workflows/ci.yml: installs the ffmpeg apt package for those tests ("a tool on the runner,
+# never part of what is built or shipped"). No version is given.
+[tools.install]
+apt = "ffmpeg"
+
+[system.windows]
+# Not yet known: the repository does not list Windows system packages.
+winget = []
+
+[system.macos]
+# Not yet known: the repository does not list Homebrew packages for building.
+brew = []
+
+[system.linux]
+# From .github/workflows/ci.yml (the packages its Ubuntu gate installs; ffmpeg is listed above
+# as an optional tool instead). docs/development.md names libasound2-dev for Debian/Ubuntu.
+apt = [
+  "libxkbcommon-dev",
+  "libwayland-dev",
+  "libx11-dev",
+  "libxrandr-dev",
+  "libxi-dev",
+  "libgl1-mesa-dev",
+  "libgtk-3-dev",
+  "libasound2-dev",
+  "mesa-vulkan-drivers",
+]
+# docs/development.md: only the ALSA package is named for Fedora (alsa-lib-devel) and Arch (alsa-lib).
+# Not yet known: the other dnf and pacman build packages.
+dnf = ["alsa-lib-devel"]
+pacman = ["alsa-lib"]
+
+[resources]
+# Not yet known. docs/development.md measures the build output (about 1.33 GB in target/ for build,
+# tests and clippy) but gives no free-space or memory requirement.
+disk_gb = 0
+memory_gb = 0
+
+[deep_check]
+# README.md: "cargo run --release" builds the desktop app (package anicraft in Cargo.toml). A check is quicker.
+cargo_args = ["check", "-p", "anicraft", "--locked"]
+
+[build]
+# check_args: left out. The repository documents state no plain "cargo check" command;
+# setupcheck uses the [deep_check] section above instead.
+# docs/development.md: "cargo build  # app + CLI (debug)".
+build_args = ["build"]
+# README.md: "cargo run --release  # desktop app with the sample animation".
+run_args = ["run", "--release"]
+# README.md: "cargo test  # all crates".
+test_args = ["test"]

@@ -1,0 +1,102 @@
+# App file for TextureCraft, for setupcheck.
+# Facts read from github.com/storytold/texturecraft on 4 December 2026:
+# README.md, AGENTS.md, Cargo.toml and .github/workflows/ci.yml.
+
+format = 1
+
+[app]
+name = "TextureCraft"
+# README.md tagline.
+description = "3D texture painting: an open-source, modern texture painting application, built in pure Rust."
+
+[links]
+repository = "https://github.com/storytold/texturecraft"
+issues = "https://github.com/storytold/texturecraft/issues"
+# The repository has no CONTRIBUTING.md or development guide; AGENTS.md holds the rules and facts.
+contributor_guide = "https://github.com/storytold/texturecraft/blob/main/AGENTS.md"
+
+# Cargo.toml: git dependencies on storytold/craft-libs, and storytold's copies of egui and winit.
+[[links.build_dependencies]]
+url = "https://github.com/storytold/craft-libs"
+for = "Shared Rust libraries that TextureCraft is built from."
+
+[[links.build_dependencies]]
+url = "https://github.com/storytold/egui"
+for = "storytold's copy of the egui interface library, used in place of the published one."
+
+[[links.build_dependencies]]
+url = "https://github.com/storytold/winit"
+for = "storytold's copy of the winit window library, used in place of the published one."
+
+# AGENTS.md: shared rules for the storytold apps.
+[[links.other]]
+url = "https://github.com/storytold/craft-contrib"
+for = "Shared rules for contributors to the storytold apps."
+
+# README.md: craft-fonts is an optional build input.
+[[links.other]]
+url = "https://github.com/storytold/craft-fonts"
+for = "Optional: Japanese, Chinese, Korean and Arabic interface fonts (not needed to build)."
+
+[rust]
+# README.md: "You need Rust 1.95 or newer". (Cargo.toml has no rust-version; no rust-toolchain file.)
+minimum = "1.95"
+components = []
+targets = []
+# Not yet known: README.md's web build (trunk serve) does not name the Rust target it needs.
+optional_targets = []
+
+[[tools]]
+id = "trunk"
+name = "Trunk (web build tool)"
+why = "Builds the optional web version of TextureCraft."
+program = "trunk"
+optional = true
+# README.md: "cd apps/texturecraft-web && trunk serve  # web build". No version or install command is given.
+
+[system.windows]
+# Not yet known: the repository does not list Windows system packages.
+winget = []
+
+[system.macos]
+# Not yet known: the repository does not list Homebrew packages for building.
+brew = []
+
+[system.linux]
+# From .github/workflows/ci.yml (the packages its Ubuntu gate installs).
+apt = [
+  "libxkbcommon-dev",
+  "libwayland-dev",
+  "libx11-dev",
+  "libxrandr-dev",
+  "libxi-dev",
+  "libgl1-mesa-dev",
+  "libgtk-3-dev",
+]
+# Not yet known: the repository gives no dnf or pacman build packages.
+dnf = []
+pacman = []
+
+[resources]
+# Not yet known: the repository does not say how much disk space or memory a build needs.
+disk_gb = 0
+memory_gb = 0
+
+[deep_check]
+# README.md: "cargo run --release -p texturecraft" builds the desktop app. A check is quicker.
+cargo_args = ["check", "-p", "texturecraft", "--locked"]
+
+[build]
+# check_args: left out. The repository documents state no plain "cargo check" command;
+# setupcheck uses the [deep_check] section above instead.
+# build_args: left out. README.md and AGENTS.md state no build command.
+
+# README.md: "cargo run --release -p texturecraft  # desktop app".
+[[build.start]]
+cargo = ["run", "--release", "-p", "texturecraft"]
+
+# README.md: "cargo xtask ci  # fmt, clippy, tests, layering, wasm (not on Windows)";
+# AGENTS.md: "cargo test -p <crate> --release" for the crates you changed.
+[[build.test]]
+cargo = ["xtask", "ci"]
+note = "Runs every check, tests included. For only the crates you changed: cargo test --release -p followed by the crate's name."

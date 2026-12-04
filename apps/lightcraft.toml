@@ -1,0 +1,130 @@
+# App file for LightCraft, for setupcheck.
+# Facts read from github.com/storytold/lightcraft on 4 December 2026:
+# README.md, AGENTS.md, docs/web.md, Cargo.toml, Cargo.lock and .github/workflows/ci.yml.
+
+format = 1
+
+[app]
+name = "LightCraft"
+# README.md tagline.
+description = "Photo library and raw development: an open-source, non-destructive photo library and raw developer, built in pure Rust."
+
+[links]
+repository = "https://github.com/storytold/lightcraft"
+issues = "https://github.com/storytold/lightcraft/issues"
+# README.md (Contributing): "read AGENTS.md first".
+contributor_guide = "https://github.com/storytold/lightcraft/blob/main/AGENTS.md"
+
+# Cargo.toml: git dependencies on storytold/craft-libs, and storytold's copies of egui and winit.
+[[links.build_dependencies]]
+url = "https://github.com/storytold/craft-libs"
+for = "Shared Rust libraries that LightCraft is built from."
+
+[[links.build_dependencies]]
+url = "https://github.com/storytold/egui"
+for = "storytold's copy of the egui interface library, used in place of the published one."
+
+[[links.build_dependencies]]
+url = "https://github.com/storytold/winit"
+for = "storytold's copy of the winit window library, used in place of the published one."
+
+# AGENTS.md: shared rules for the storytold apps.
+[[links.other]]
+url = "https://github.com/storytold/craft-contrib"
+for = "Shared rules for contributors to the storytold apps."
+
+# README.md: craft-fonts is an optional build input.
+[[links.other]]
+url = "https://github.com/storytold/craft-fonts"
+for = "Optional: Japanese fonts the release builds include (not needed to build)."
+
+[rust]
+# Cargo.toml: rust-version = "1.95" (README.md: "require Rust 1.95 or newer"). No rust-toolchain file.
+minimum = "1.95"
+components = []
+targets = []
+# README.md and docs/web.md: the optional web build needs the wasm32-unknown-unknown target.
+optional_targets = ["wasm32-unknown-unknown"]
+
+[[tools]]
+id = "wasm-bindgen"
+name = "wasm-bindgen command tool"
+why = "Builds the optional web version of LightCraft (cargo xtask web)."
+program = "wasm-bindgen"
+optional = true
+# docs/web.md: "cargo install wasm-bindgen-cli --version <the wasm-bindgen version in Cargo.lock> --locked".
+# Cargo.lock: wasm-bindgen version 0.2.129.
+known_good = "0.2.129"
+[tools.install]
+cargo_crate = "wasm-bindgen-cli"
+
+[[tools]]
+id = "wasm-opt"
+name = "wasm-opt (binaryen)"
+why = "Makes the optional web build smaller, when it is installed."
+program = "wasm-opt"
+optional = true
+# docs/web.md: "If wasm-opt (binaryen) is on PATH, the release build also runs it". No install command or version is given.
+
+[system.windows]
+# Not yet known: the repository does not list Windows system packages.
+winget = []
+
+[system.macos]
+# Not yet known: the repository does not list Homebrew packages for building.
+brew = []
+
+[system.linux]
+# From .github/workflows/ci.yml (the packages its Ubuntu gate installs).
+# pkg-config is left out here because setupcheck always checks it on Linux.
+apt = [
+  "libxkbcommon-dev",
+  "libwayland-dev",
+  "libx11-dev",
+  "libxcb1-dev",
+  "libxcursor-dev",
+  "libxrandr-dev",
+  "libxi-dev",
+  "libfontconfig1-dev",
+  "libfreetype-dev",
+  "mesa-vulkan-drivers",
+  "libgl1-mesa-dev",
+  "libdbus-1-dev",
+]
+# Not yet known: the repository gives no dnf or pacman build packages.
+dnf = []
+pacman = []
+
+[resources]
+# Not yet known: the repository gives no disk space figure.
+disk_gb = 0
+# Not yet known as a single figure. README.md reports release-link out-of-memory failures on a
+# 16 GB machine when the desktop app and CLI build at the same time with full debug information,
+# and suggests CARGO_BUILD_JOBS=1 there; it gives no minimum.
+memory_gb = 0
+
+[deep_check]
+# README.md: "cargo run --release -p lightcraft" builds the desktop app. A check is quicker.
+cargo_args = ["check", "-p", "lightcraft", "--locked"]
+
+[build]
+# check_args: left out. The repository documents state no plain "cargo check" command;
+# setupcheck uses the [deep_check] section above instead.
+# README.md (Release builds on memory-constrained machines): "CARGO_BUILD_JOBS=1 cargo build
+# --release -p lightcraft -p lightcraft-cli" ("Start with one job; two may be suitable if enough
+# memory is available").
+build_args = ["build", "--release", "-p", "lightcraft", "-p", "lightcraft-cli"]
+# build_env is left out on purpose: the README gives CARGO_BUILD_JOBS=1 only as advice for
+# computers short of memory, and it makes every build much slower. It is described in the
+# note on the start step below instead.
+
+# README.md: "cargo run --release -p lightcraft  # opens your library".
+[[build.start]]
+cargo = ["run", "--release", "-p", "lightcraft"]
+note = "If a build stops because the computer runs out of memory, the project suggests building with one job at a time: put CARGO_BUILD_JOBS=1 in front of the cargo command."
+
+# README.md: "cargo xtask ci  # fmt, clippy, HEIF, tests, parity, layers, assets, WASM" and
+# "cargo xtask ci --quick  # only what your branch's changes can break (minutes)".
+[[build.test]]
+cargo = ["xtask", "ci"]
+note = "Runs every check, tests included. cargo xtask ci --quick runs only what your changes can break, in minutes."

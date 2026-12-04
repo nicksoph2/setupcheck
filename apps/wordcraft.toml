@@ -1,0 +1,108 @@
+# App file for WordCraft, for setupcheck.
+# Facts read from github.com/storytold/wordcraft on 4 December 2026:
+# README.md, AGENTS.md, Cargo.toml and .github/workflows/ci.yml.
+
+format = 1
+
+[app]
+name = "WordCraft"
+# README.md tagline.
+description = "Writing and document design: an open-source, modern word processor, built in pure Rust."
+
+[links]
+repository = "https://github.com/storytold/wordcraft"
+issues = "https://github.com/storytold/wordcraft/issues"
+# The repository has no CONTRIBUTING.md or development guide; AGENTS.md holds the rules and facts.
+contributor_guide = "https://github.com/storytold/wordcraft/blob/main/AGENTS.md"
+
+# Cargo.toml: git dependencies on storytold/craft-libs, and storytold's copies of egui and winit.
+[[links.build_dependencies]]
+url = "https://github.com/storytold/craft-libs"
+for = "Shared Rust libraries that WordCraft is built from."
+
+[[links.build_dependencies]]
+url = "https://github.com/storytold/egui"
+for = "storytold's copy of the egui interface library, used in place of the published one."
+
+[[links.build_dependencies]]
+url = "https://github.com/storytold/winit"
+for = "storytold's copy of the winit window library, used in place of the published one."
+
+# AGENTS.md: shared rules for the storytold apps.
+[[links.other]]
+url = "https://github.com/storytold/craft-contrib"
+for = "Shared rules for contributors to the storytold apps."
+
+# README.md: craft-i18n is an optional build input (translations, spelling and hyphenation data).
+[[links.other]]
+url = "https://github.com/storytold/craft-i18n"
+for = "Optional: interface translations and spelling and hyphenation data (not needed to build)."
+
+[rust]
+# Cargo.toml: rust-version = "1.95". No rust-toolchain file, so no pinned version.
+minimum = "1.95"
+components = []
+targets = []
+# Not yet known: README.md's web build (trunk serve) does not name the Rust target it needs.
+optional_targets = []
+
+[[tools]]
+id = "trunk"
+name = "Trunk (web build tool)"
+why = "Builds the optional web version of WordCraft."
+program = "trunk"
+optional = true
+# README.md: "Web: cd apps/wordcraft-web && trunk serve". No version or install command is given.
+
+[system.windows]
+# Not yet known: the repository does not list Windows system packages.
+winget = []
+
+[system.macos]
+# Not yet known: the repository does not list Homebrew packages for building.
+brew = []
+
+[system.linux]
+# From .github/workflows/ci.yml (the packages its Ubuntu gate installs).
+# pkg-config is left out here because setupcheck always checks it on Linux.
+apt = [
+  "libxkbcommon-dev",
+  "libwayland-dev",
+  "libx11-dev",
+  "libxcursor-dev",
+  "libxrandr-dev",
+  "libxi-dev",
+  "libgtk-3-dev",
+  "libfontconfig1-dev",
+  "libfreetype-dev",
+  "mesa-vulkan-drivers",
+]
+# Not yet known: the repository gives no dnf or pacman build packages.
+dnf = []
+pacman = []
+
+[resources]
+# Not yet known: the repository does not say how much disk space or memory a build needs.
+disk_gb = 0
+memory_gb = 0
+
+[deep_check]
+# README.md: "cargo run --release -p wordcraft -- --sample" builds the app. A check is quicker.
+cargo_args = ["check", "-p", "wordcraft", "--locked"]
+
+[build]
+# check_args: left out. The repository documents state no plain "cargo check" command;
+# setupcheck uses the [deep_check] section above instead.
+# build_args: left out. README.md and AGENTS.md state no build command.
+
+# README.md (Quick start): "cargo run --release -p wordcraft -- --sample  # the desktop app with the sample document".
+# README.md: craft-i18n is an optional build input set with CRAFT_I18N_DIR (a folder path).
+[[build.start]]
+cargo = ["run", "--release", "-p", "wordcraft"]
+app_words = ["--sample"]
+note = "Optional: for translations and spelling data, download storytold/craft-i18n at the commit named in craft-i18n.rev and set CRAFT_I18N_DIR to its full path. Without it the interface is in English."
+
+# AGENTS.md: "cargo test -p <crate>" for the crates you changed; "cargo xtask ci runs them together".
+[[build.test]]
+cargo = ["xtask", "ci"]
+note = "Runs every check, tests included. For only the crates you changed: cargo test -p followed by the crate's name."

@@ -1,0 +1,104 @@
+# App file for SoundCraft, for setupcheck.
+# Facts read from github.com/storytold/soundcraft on 4 December 2026:
+# README.md, AGENTS.md, Cargo.toml and .github/workflows/ci.yml.
+
+format = 1
+
+[app]
+name = "SoundCraft"
+# README.md tagline.
+description = "Recording, editing and mixing audio: an open-source, modern digital audio workstation (DAW), built in pure Rust."
+
+[links]
+repository = "https://github.com/storytold/soundcraft"
+issues = "https://github.com/storytold/soundcraft/issues"
+# The repository has no CONTRIBUTING.md or development guide; AGENTS.md holds the rules and facts.
+contributor_guide = "https://github.com/storytold/soundcraft/blob/main/AGENTS.md"
+
+# Cargo.toml: git dependencies on storytold/craft-libs, and storytold's copies of egui and winit.
+[[links.build_dependencies]]
+url = "https://github.com/storytold/craft-libs"
+for = "Shared Rust libraries that SoundCraft is built from."
+
+[[links.build_dependencies]]
+url = "https://github.com/storytold/egui"
+for = "storytold's copy of the egui interface library, used in place of the published one."
+
+[[links.build_dependencies]]
+url = "https://github.com/storytold/winit"
+for = "storytold's copy of the winit window library, used in place of the published one."
+
+# AGENTS.md: shared rules for the storytold apps.
+[[links.other]]
+url = "https://github.com/storytold/craft-contrib"
+for = "Shared rules for contributors to the storytold apps."
+
+[rust]
+# Cargo.toml: rust-version = "1.95" (README.md: "Rust 1.95 or later"). No rust-toolchain file.
+minimum = "1.95"
+components = []
+targets = []
+# Not yet known: README.md's web build (trunk serve) does not name the Rust target it needs.
+optional_targets = []
+
+[[tools]]
+id = "trunk"
+name = "Trunk (web build tool)"
+why = "Builds the optional web version of SoundCraft."
+program = "trunk"
+optional = true
+# README.md: "cd apps/soundcraft-web && trunk serve --release". No version or install command is given.
+
+[system.windows]
+# Not yet known: the repository does not list Windows system packages.
+winget = []
+
+[system.macos]
+# Not yet known: the repository does not list Homebrew packages for building.
+brew = []
+
+[system.linux]
+# From .github/workflows/ci.yml (the packages its Ubuntu gate installs); README.md names
+# libasound2-dev for Debian/Ubuntu. pkg-config is left out here because setupcheck always checks it on Linux.
+apt = [
+  "libxkbcommon-dev",
+  "libwayland-dev",
+  "libx11-dev",
+  "libxcb1-dev",
+  "libxcursor-dev",
+  "libxrandr-dev",
+  "libxi-dev",
+  "libfontconfig1-dev",
+  "libfreetype-dev",
+  "mesa-vulkan-drivers",
+  "libgl1-mesa-dev",
+  "libasound2-dev",
+]
+# README.md: "alsa-lib-devel on Fedora" is the only Fedora package named.
+# Not yet known: the other dnf build packages, and all pacman build packages.
+dnf = ["alsa-lib-devel"]
+pacman = []
+
+[resources]
+# Not yet known: the repository does not say how much disk space or memory a build needs.
+disk_gb = 0
+memory_gb = 0
+
+[deep_check]
+# README.md: "cargo run --release -p soundcraft -- --demo" builds the app. A check is quicker.
+cargo_args = ["check", "-p", "soundcraft", "--locked"]
+
+[build]
+# check_args: left out. The repository documents state no plain "cargo check" command;
+# setupcheck uses the [deep_check] section above instead.
+# build_args: left out. README.md and AGENTS.md state no build command.
+
+# README.md: "cargo run --release -p soundcraft -- --demo  # opens the demo song".
+[[build.start]]
+cargo = ["run", "--release", "-p", "soundcraft"]
+app_words = ["--demo"]
+
+# AGENTS.md: "cargo test -p <crate>" for the crates you changed; "cargo xtask ci runs them together".
+[[build.test]]
+cargo = ["xtask", "ci"]
+note = "Runs every check, tests included. For only the crates you changed: cargo test -p followed by the crate's name."

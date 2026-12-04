@@ -1,0 +1,97 @@
+# App file for FigCraft, for setupcheck.
+# Facts read from github.com/storytold/figcraft on 4 December 2026:
+# README.md, AGENTS.md, docs/plugins.md, Cargo.toml and .github/workflows/ci.yml.
+
+format = 1
+
+[app]
+name = "FigCraft"
+# README.md tagline.
+description = "Interface design and prototyping: open source, collaborative and built in pure Rust."
+
+[links]
+repository = "https://github.com/storytold/figcraft"
+issues = "https://github.com/storytold/figcraft/issues"
+# README.md: "New contributors and AI agents: start with AGENTS.md, then docs/".
+contributor_guide = "https://github.com/storytold/figcraft/blob/main/AGENTS.md"
+
+# Cargo.toml: git dependencies on storytold/craft-libs, and storytold's copies of egui and winit.
+[[links.build_dependencies]]
+url = "https://github.com/storytold/craft-libs"
+for = "Shared Rust libraries that FigCraft is built from."
+
+[[links.build_dependencies]]
+url = "https://github.com/storytold/egui"
+for = "storytold's copy of the egui interface library, used in place of the published one."
+
+[[links.build_dependencies]]
+url = "https://github.com/storytold/winit"
+for = "storytold's copy of the winit window library, used in place of the published one."
+
+# AGENTS.md: shared rules for the storytold apps.
+[[links.other]]
+url = "https://github.com/storytold/craft-contrib"
+for = "Shared rules for contributors to the storytold apps."
+
+# README.md: fonts come from craft-fonts cloned next to the repository; without it the system fonts are used.
+[[links.other]]
+url = "https://github.com/storytold/craft-fonts"
+for = "Optional: fonts for the interface and Text tool, cloned next to FigCraft (not needed to build)."
+
+[rust]
+# Cargo.toml: rust-version = "1.95". No rust-toolchain file, so no pinned version.
+minimum = "1.95"
+components = []
+targets = []
+# docs/plugins.md: building the example plugins (cargo xtask plugins) needs the wasm32-unknown-unknown target.
+# README.md's web build (cargo xtask wasm) does not name the target itself.
+optional_targets = ["wasm32-unknown-unknown"]
+
+[[tools]]
+id = "trunk"
+name = "Trunk (web build tool)"
+why = "Builds the optional web version of FigCraft (cargo xtask wasm)."
+program = "trunk"
+optional = true
+# README.md: "For the web build, install trunk and run cargo xtask wasm". No version or install command is given.
+
+[system.windows]
+# Not yet known: the repository does not list Windows system packages.
+winget = []
+
+[system.macos]
+# Not yet known: the repository does not list Homebrew packages for building.
+brew = []
+
+[system.linux]
+# From .github/workflows/ci.yml (the packages its Ubuntu gate installs).
+apt = [
+  "libxkbcommon-dev",
+  "libwayland-dev",
+  "libx11-dev",
+  "libxrandr-dev",
+  "libxi-dev",
+  "libgl1-mesa-dev",
+  "libgtk-3-dev",
+]
+# Not yet known: the repository gives no dnf or pacman build packages.
+dnf = []
+pacman = []
+
+[resources]
+# Not yet known: the repository does not say how much disk space or memory a build needs.
+disk_gb = 0
+memory_gb = 0
+
+[deep_check]
+# README.md: "cargo run --release -p figcraft" builds the desktop app. A check is quicker.
+cargo_args = ["check", "-p", "figcraft", "--locked"]
+
+[build]
+# check_args: left out. The repository documents state no plain "cargo check" command;
+# setupcheck uses the [deep_check] section above instead.
+# build_args: left out. README.md and AGENTS.md state no build command.
+# README.md: "cargo run --release -p figcraft  # the desktop app".
+run_args = ["run", "--release", "-p", "figcraft"]
+# README.md: "cargo test --workspace  # the test suite".
+test_args = ["test", "--workspace"]

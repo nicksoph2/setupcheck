@@ -1,0 +1,150 @@
+# App file for ArtCraft, for setupcheck.
+# Facts read from github.com/storytold/artcraft on 4 December 2026:
+# _docs/dev_setup.md, AGENTS.md, Cargo.toml files and .github/workflows.
+
+format = 1
+
+[app]
+name = "ArtCraft"
+description = "A desktop app for making AI images and video, built with Rust and Tauri."
+
+[links]
+repository = "https://github.com/storytold/artcraft"
+issues = "https://github.com/storytold/artcraft/issues"
+contributor_guide = "https://github.com/storytold/artcraft/blob/main/_docs/dev_setup.md"
+
+# AGENTS.md: ArtCraft depends on crates from storytold/craft-libs (Cargo.toml git dependencies).
+[[links.build_dependencies]]
+url = "https://github.com/storytold/craft-libs"
+for = "Shared Rust libraries (image codecs, updates, file detection) that ArtCraft is built from."
+
+[[links.other]]
+url = "https://github.com/storytold/craft-contrib"
+for = "Shared rules for contributors to the storytold apps."
+
+[[links.other]]
+url = "https://github.com/storytold/craft-contrib/blob/main/standards/claims.md"
+for = "How to claim an issue before working on it, so two people do not build the same fix."
+
+[rust]
+# crates/desktop/artcraft/Cargo.toml has rust-version = "1.77.2".
+# (AGENTS.md says "no minimum version"; the Cargo.toml value is the only number given.)
+minimum = "1.77.2"
+# No rust-toolchain file in the repository, so no pinned version.
+components = []
+targets = []
+optional_targets = []
+
+[[tools]]
+id = "node"
+name = "Node.js"
+why = "Builds and runs the part of ArtCraft that draws its window (the frontend)."
+program = "node"
+# _docs/dev_setup.md: "Node.js 20+ is required" and "v24.13.0 works at time of writing".
+min_version = "20"
+known_good = "24.13.0"
+[tools.install]
+winget = "OpenJS.NodeJS.LTS"
+brew = "node"
+apt = "nodejs"
+dnf = "nodejs"
+pacman = "nodejs"
+
+[[tools]]
+id = "npm"
+name = "npm (Node's package tool)"
+why = "Downloads the frontend's JavaScript packages."
+program = "npm"
+# No minimum npm version is given in the repository.
+[tools.install]
+winget = "OpenJS.NodeJS.LTS"
+brew = "node"
+apt = "npm"
+dnf = "nodejs-npm"
+pacman = "npm"
+
+[[tools]]
+id = "tauri-cli"
+name = "Tauri command tool"
+why = "Builds and starts the ArtCraft desktop app (cargo tauri)."
+cargo_subcommand = "tauri"
+# _docs/dev_setup.md: "tauri-cli 2.10.0 works at time of writing". No minimum is stated.
+known_good = "2.10.0"
+[tools.install]
+cargo_crate = "tauri-cli"
+
+[system.windows]
+# Not yet known: the repository does not list Windows system packages.
+winget = []
+
+[system.macos]
+# Not yet known: the repository does not list Homebrew packages.
+brew = []
+
+[system.linux]
+# From .github/workflows/artcraft-linux-publish.yml (the release build on Ubuntu),
+# the library packages only. That workflow also installs build-essential, clang,
+# file, jq, perl, cmake, nasm, patchelf, rpm, zsync and gstreamer1.0 plugins; the
+# repository does not say which of those a contributor's build needs, so they are
+# not listed here. The development guide itself lists no Linux packages.
+apt = [
+  "libwebkit2gtk-4.1-dev",
+  "libappindicator3-dev",
+  "librsvg2-dev",
+  "libssl-dev",
+  "libclang-dev",
+  "libasound2-dev",
+  "libxdo-dev",
+  "libdbus-1-dev",
+]
+# Not yet known: the repository gives no dnf or pacman build packages.
+dnf = []
+pacman = []
+
+[resources]
+# Not yet known: the repository does not say how much disk space or memory a build needs.
+disk_gb = 0
+memory_gb = 0
+
+[deep_check]
+# _docs/dev_setup.md suggests "SQLX_OFFLINE=true cargo check -p artcraft" to check the
+# Rust code. An app file cannot set SQLX_OFFLINE, so this runs without it.
+cargo_args = ["check", "-p", "artcraft"]
+
+[build]
+# _docs/dev_setup.md: "Use SQLX_OFFLINE=true cargo check -p artcraft to check Rust without a database server."
+check_args = ["check", "-p", "artcraft"]
+check_env = { SQLX_OFFLINE = "true" }
+# _docs/dev_setup.md states no separate build command. This build line is the project's own
+# check command above with "build" in place of "check", so that it carries the same
+# SQLX_OFFLINE setting; without that setting the build needs a database server.
+build_args = ["build", "-p", "artcraft"]
+build_env = { SQLX_OFFLINE = "true" }
+
+# _docs/dev_setup.md (Mac and Linux Development): "./script/artcraft/unix_dev.sh" starts the
+# frontend and Rust/Tauri together in one terminal.
+[[build.start]]
+script = "script/artcraft/unix_dev.sh"
+systems = ["macos", "linux"]
+note = "Starts the frontend and the desktop app together in one window. It installs the frontend's packages if they are missing. Needs Node.js 20 or newer and the Tauri command tool. Ctrl-C stops it."
+
+# _docs/dev_setup.md (Windows Development): "Run the frontend dev server",
+# ".\script\artcraft\windows_frontend_dev.ps1".
+[[build.start]]
+script = "script/artcraft/windows_frontend_dev.ps1"
+systems = ["windows"]
+keeps_running = true
+note = "Starts the frontend's development server. Leave it running."
+
+# _docs/dev_setup.md (Windows Development): "Run the Tauri Rust application",
+# ".\script\artcraft\windows_rust_dev.ps1".
+# _docs/dev_setup.md says nothing about Windows refusing to run .ps1 scripts.
+[[build.start]]
+script = "script/artcraft/windows_rust_dev.ps1"
+systems = ["windows"]
+note = "Starts the desktop app."
+
+# AGENTS.md (Checks): "cargo test -p artcraft_native for the native app".
+[[build.test]]
+cargo = ["test", "-p", "artcraft_native"]
+note = "Tests the native app. For other crates you changed, the project uses cargo test -p followed by the crate's name."

@@ -1,0 +1,13 @@
+[package]
+name = "setupcheck"
+version = "0.0.1-alpha"
+description = "Checks, in plain words, whether a computer is ready to build and work on an open-source Rust app, and helps get it ready."
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/nicksoph2/setupcheck"
+edition = "2021"
+
+[dependencies]
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+toml = "1.2.3"
+ureq = "3.5.2"

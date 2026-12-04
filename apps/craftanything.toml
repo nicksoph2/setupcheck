@@ -1,0 +1,83 @@
+# App file for Craft Anything, for setupcheck.
+# Facts read from github.com/storytold/craft-anything on 4 December 2026:
+# README.md, CONTRIBUTING.md, AGENTS.md, Cargo.toml and .github/workflows/ci.yml.
+
+format = 1
+
+[app]
+name = "Craft Anything"
+# README.md tagline.
+description = "See how any website, app or game works, then have AI build your own version: an open-source, clean-room engine in pure Rust."
+
+[links]
+repository = "https://github.com/storytold/craft-anything"
+issues = "https://github.com/storytold/craft-anything/issues"
+contributor_guide = "https://github.com/storytold/craft-anything/blob/main/CONTRIBUTING.md"
+
+# Cargo.toml: git dependencies on storytold/craft-libs.
+[[links.build_dependencies]]
+url = "https://github.com/storytold/craft-libs"
+for = "Shared Rust libraries that Craft Anything is built from."
+
+# CONTRIBUTING.md and AGENTS.md: shared rules for the storytold apps.
+[[links.other]]
+url = "https://github.com/storytold/craft-contrib"
+for = "Shared rules for contributors to the storytold apps."
+
+# CONTRIBUTING.md links the claims standard.
+[[links.other]]
+url = "https://github.com/storytold/craft-contrib/blob/main/standards/claims.md"
+for = "How to claim an issue before working on it, so two people do not build the same fix."
+
+[rust]
+# Cargo.toml: rust-version = "1.97" (README.md: "Requires Rust 1.97 or newer (a dependency needs it)").
+# No rust-toolchain file, so no pinned version.
+minimum = "1.97"
+components = []
+targets = []
+optional_targets = []
+
+[system.windows]
+# Not yet known: the repository does not list Windows system packages.
+winget = []
+
+[system.macos]
+# Not yet known: the repository does not list Homebrew packages for building.
+brew = []
+
+[system.linux]
+# README.md (Get started): the Debian/Ubuntu packages the desktop app needs. build-essential is
+# left out here because setupcheck always checks a C compiler on Linux. (.github/workflows/ci.yml
+# installs the same list without libxkbcommon-x11-0.)
+apt = [
+  "libxkbcommon-dev",
+  "libxkbcommon-x11-0",
+  "libwayland-dev",
+  "libx11-dev",
+  "libxrandr-dev",
+  "libxi-dev",
+  "libgl1-mesa-dev",
+  "libgtk-3-dev",
+]
+# Not yet known: the repository gives no dnf or pacman build packages.
+dnf = []
+pacman = []
+
+[resources]
+# Not yet known: the repository does not say how much disk space or memory a build needs.
+disk_gb = 0
+memory_gb = 0
+
+[deep_check]
+# README.md: "cargo run --release -p craft-anything" builds the desktop app. A check is quicker.
+cargo_args = ["check", "-p", "craft-anything", "--locked"]
+
+[build]
+# check_args: left out. The repository documents state no plain "cargo check" command;
+# setupcheck uses the [deep_check] section above instead.
+# build_args: left out. AGENTS.md gives a build command only for the CLI
+# ("cargo build -p craft-anything-cli"), not for the desktop app.
+# README.md: "cargo run --release -p craft-anything  # the desktop app".
+run_args = ["run", "--release", "-p", "craft-anything"]
+# Not yet known: test. CONTRIBUTING.md and AGENTS.md give only "cargo test -p <crates you touched>"
+# (a placeholder for crate names) and no project-wide test command.

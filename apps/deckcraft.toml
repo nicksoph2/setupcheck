@@ -1,0 +1,100 @@
+# App file for DeckCraft, for setupcheck.
+# Facts read from github.com/storytold/deckcraft on 4 December 2026:
+# README.md, AGENTS.md, Cargo.toml and .github/workflows/ci.yml.
+
+format = 1
+
+[app]
+name = "DeckCraft"
+# README.md tagline.
+description = "Presentations and slide shows: an open-source, modern presentation and slide designer, built in pure Rust."
+
+[links]
+repository = "https://github.com/storytold/deckcraft"
+issues = "https://github.com/storytold/deckcraft/issues"
+# The repository has no CONTRIBUTING.md or development guide; AGENTS.md holds the rules and facts.
+contributor_guide = "https://github.com/storytold/deckcraft/blob/main/AGENTS.md"
+
+# Cargo.toml: git dependencies on storytold/craft-libs, and storytold's copies of egui and winit.
+[[links.build_dependencies]]
+url = "https://github.com/storytold/craft-libs"
+for = "Shared Rust libraries that DeckCraft is built from."
+
+[[links.build_dependencies]]
+url = "https://github.com/storytold/egui"
+for = "storytold's copy of the egui interface library, used in place of the published one."
+
+[[links.build_dependencies]]
+url = "https://github.com/storytold/winit"
+for = "storytold's copy of the winit window library, used in place of the published one."
+
+# AGENTS.md: shared rules for the storytold apps.
+[[links.other]]
+url = "https://github.com/storytold/craft-contrib"
+for = "Shared rules for contributors to the storytold apps."
+
+# README.md: fonts come from craft-fonts cloned next to the repository; without it the system fonts are used.
+[[links.other]]
+url = "https://github.com/storytold/craft-fonts"
+for = "Optional: fonts, cloned next to DeckCraft (not needed to build)."
+
+[rust]
+# Cargo.toml: rust-version = "1.95". No rust-toolchain file, so no pinned version.
+minimum = "1.95"
+components = []
+targets = []
+# Not yet known: AGENTS.md runs "cargo xtask wasm" as a check but the repository does not name the target it needs.
+optional_targets = []
+
+[system.windows]
+# Not yet known: the repository does not list Windows system packages.
+winget = []
+
+[system.macos]
+# Not yet known: the repository does not list Homebrew packages for building.
+brew = []
+
+[system.linux]
+# From .github/workflows/ci.yml (the packages its Ubuntu gate installs); README.md names
+# libasound2-dev for Debian and Ubuntu ("Without them it stops at alsa-sys").
+apt = [
+  "libasound2-dev",
+  "libxkbcommon-dev",
+  "libwayland-dev",
+  "libx11-dev",
+  "libxrandr-dev",
+  "libxi-dev",
+  "libgl1-mesa-dev",
+]
+# README.md: only the ALSA package is named for Fedora (alsa-lib-devel) and Arch (alsa-lib).
+# Not yet known: the other dnf and pacman build packages.
+dnf = ["alsa-lib-devel"]
+pacman = ["alsa-lib"]
+
+[resources]
+# Not yet known: the repository does not say how much disk space or memory a build needs.
+disk_gb = 0
+memory_gb = 0
+
+[deep_check]
+# README.md builds and runs "-p deckcraft-cli"; apps/deckcraft/Cargo.toml is the desktop app's package.
+# A check of the desktop app is used here.
+cargo_args = ["check", "-p", "deckcraft", "--locked"]
+
+[build]
+# check_args: left out. The repository documents state no plain "cargo check" command;
+# setupcheck uses the [deep_check] section above instead.
+# build_args: left out. README.md and AGENTS.md state no build command.
+
+# AGENTS.md: "cargo run --release -p deckcraft -- --sample --control 7990 starts the app with a
+# sample deck and the control channel". (README.md shows only the command-line tool.)
+[[build.start]]
+cargo = ["run", "--release", "-p", "deckcraft"]
+app_words = ["--sample", "--control", "7990"]
+note = "Opens a sample deck. --control 7990 also opens the control channel that agents use. Fonts come from storytold/craft-fonts if it is downloaded next to this folder."
+
+# AGENTS.md: "cargo test -p <crate> (or cargo nextest run -p <crate>)" for the crates you changed;
+# "cargo xtask ci runs all of them".
+[[build.test]]
+cargo = ["xtask", "ci"]
+note = "Runs every check, tests included. For only the crates you changed: cargo test -p followed by the crate's name."

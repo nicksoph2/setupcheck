@@ -1,0 +1,1440 @@
+//! Reading the command line and running the program.
+
+use crate::checks::{run_checks, Options};
+use crate::output::{html, json, terminal};
+use crate::report::{AppFileSource, Report, SourceKind, Status};
+use crate::system::System;
+use std::path::{Path, PathBuf};
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Source {
+    Path(PathBuf),
+    Name(String),
+    Url(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Args {
+    pub source: Option<Source>,
+    pub fix: bool,
+    pub check_only: bool,
+    /// For an AI assistant: also check the app's code in its downloaded folder.
+    pub deep: bool,
+    pub no_open: bool,
+    /// Results folder given with `--out`. Default: `setupcheck-results/<app file name>`.
+    pub out: Option<PathBuf>,
+    pub source_folder: Option<String>,
+    pub help: bool,
+    pub version: bool,
+}
+
+pub const USAGE: &str = "\
+setupcheck checks whether this computer is ready to build and work on an
+open-source Rust app. It reads a small \"app file\" that says what the app needs,
+and it deals with one app at a time.
+
+The simplest way to use it: start setupcheck with nothing after its name (for
+example by double-clicking it). It shows the apps it knows, asks which one, asks
+which folder the app's code should go in, checks this computer, and offers to do
+each thing that is missing, one at a time, asking you first each time.
+
+Other ways to start it, by typing in a terminal window:
+  setupcheck <app file>             check against an app file on this computer,
+                                    for example: setupcheck apps/artcraft.toml
+  setupcheck --app <name>           use <name>.toml from the apps folder,
+                                    for example: setupcheck --app artcraft
+  setupcheck --url <https link>     use an app file from github.com or
+                                    raw.githubusercontent.com
+
+Words you can add after those (for people who want them, and for AI assistants):
+  --fix                       go straight to offering each item, one at a time
+  --check-only                only check: never ask to install anything
+  --source-folder <folder>    the folder the app's code goes in, without asking
+  --no-open                   do not open the results page in the web browser
+  --out <folder>              where to save the results
+                              (normally: setupcheck-results/<app file name>)
+  --help                      show this message
+  --version                   show which version of setupcheck this is
+
+A check saves only its results (including a \"get ready\" script, which does nothing
+until you start it yourself) and its own small settings file (which remembers the
+folder you chose for the app's code). Nothing else on this computer is changed
+unless you answer yes for that item.";
+
+pub fn parse_args(args: &[String]) -> Result<Args, String> {
+    let mut a = Args::default();
+    let set_source = |a: &mut Args, s: Source| -> Result<(), String> {
+        if a.source.is_some() {
+            return Err("More than one app file was given. Give only one: a file, or --app with a name, or --url with a link.".into());
+        }
+        a.source = Some(s);
+        Ok(())
+    };
+    let mut i = 0;
+    while i < args.len() {
+        let arg = args[i].as_str();
+        let value = |i: usize| -> Result<String, String> {
+            args.get(i + 1).cloned().ok_or_else(|| {
+                format!("{arg} must be followed by a value, but nothing came after it.")
+            })
+        };
+        match arg {
+            "--fix" => a.fix = true,
+            "--check-only" => a.check_only = true,
+            "--deep" => a.deep = true,
+            "--no-open" => a.no_open = true,
+            "--help" | "-h" => a.help = true,
+            "--version" | "-V" => a.version = true,
+            "--app" => {
+                set_source(&mut a, Source::Name(value(i)?))?;
+                i += 1;
+            }
+            "--url" => {
+                set_source(&mut a, Source::Url(value(i)?))?;
+                i += 1;
+            }
+            "--out" => {
+                a.out = Some(PathBuf::from(value(i)?));
+                i += 1;
+            }
+            "--source-folder" => {
+                a.source_folder = Some(value(i)?);
+                i += 1;
+            }
+            s if s.starts_with('-') => {
+                return Err(format!("\"{s}\" is not something setupcheck understands."))
+            }
+            s => set_source(&mut a, Source::Path(PathBuf::from(s)))?,
+        }
+        i += 1;
+    }
+    if a.fix && a.check_only {
+        return Err("--fix and --check-only cannot be used together: one offers to do things, the other never does.".into());
+    }
+    Ok(a)
+}
+
+/// The path of this program, for commands shown to the person.
+fn this_program() -> String {
+    std::env::current_exe()
+        .ok()
+        .and_then(|p| std::fs::canonicalize(p).ok())
+        .map(|p| p.display().to_string())
+        .unwrap_or_else(|| "setupcheck".to_string())
+}
+
+/// The whole command that runs this program again with `words` after it.
+fn whole_command(sys: &dyn System, words: &[String]) -> String {
+    crate::platform::command_line(sys.os(), &this_program(), words)
+}
+
+fn list_message(sys: &dyn System) -> String {
+    let dirs = crate::locate::search_dirs();
+    let apps = crate::locate::list_apps(&dirs);
+    let mut s = String::from(USAGE);
+    s.push_str("\n\n");
+    if apps.is_empty() {
+        s.push_str("No app files were found. setupcheck looked in: ");
+        s.push_str(
+            &dirs
+                .iter()
+                .map(|d| d.display().to_string())
+                .collect::<Vec<_>>()
+                .join(", "),
+        );
+        s.push('\n');
+    } else {
+        s.push_str("App files found. To check one, copy its command and paste it into a terminal window:\n");
+        for p in &apps {
+            let stem = p
+                .file_stem()
+                .map(|s| s.to_string_lossy().to_string())
+                .unwrap_or_default();
+            s.push_str(&format!(
+                "  {stem:<14} {}\n",
+                whole_command(sys, &[p.display().to_string()])
+            ));
+        }
+    }
+    s
+}
+
+/// Show the app files as a numbered list and ask which one to check. A wrong
+/// answer is asked again, up to three times.
+pub fn choose_app(sys: &dyn System, files: &[PathBuf]) -> Result<PathBuf, String> {
+    let mut usable = Vec::new();
+    for p in files {
+        let Ok(text) = crate::locate::read_app_file(p) else {
+            continue;
+        };
+        match crate::appfile::parse(&text) {
+            Ok(app) => usable.push((p.clone(), app.app.name, app.app.description)),
+            Err(_) => sys.say(&format!(
+                "(The app file {} is left out because it has a mistake in it. Its maker needs to correct it.)",
+                p.display()
+            )),
+        }
+    }
+    if usable.is_empty() {
+        return Err("No app files were found next to setupcheck or in the folder it was started from. An app file describes one app; ask whoever gave you setupcheck for the apps folder that goes with it.".into());
+    }
+    sys.say("Which app do you want to set up? setupcheck deals with one app at a time.");
+    for (n, (_, name, description)) in usable.iter().enumerate() {
+        sys.say(&format!("  {}. {name} — {description}", n + 1));
+    }
+    let max = usable.len();
+    for attempt in 1..=3 {
+        let answer = sys.ask_text(
+            &format!("Type the number of the app (1 to {max}) and press Enter"),
+            "",
+        );
+        match answer.trim().parse::<usize>() {
+            Ok(n) if (1..=max).contains(&n) => return Ok(usable[n - 1].0.clone()),
+            _ if attempt < 3 => sys.say(&format!(
+                "\"{}\" is not one of the numbers in the list. Type only the number in front of the app's name, from 1 to {max}, then press Enter.",
+                answer.trim()
+            )),
+            _ => {}
+        }
+    }
+    Err(format!("No app was chosen after three tries. Start setupcheck again and type a number from 1 to {max}."))
+}
+
+fn result_paths(out: &Path, stem: &str) -> (PathBuf, PathBuf, PathBuf) {
+    (
+        out.join(format!("{stem}-setup-check.html")),
+        out.join(format!("{stem}-setup-check.json")),
+        out.join(format!("{stem}-install-log.txt")),
+    )
+}
+
+/// The name of the app file without its folder or ".toml", made safe for a folder name.
+fn app_file_name(source: &AppFileSource) -> Option<String> {
+    let last = source.location.rsplit(['/', '\\']).next()?;
+    let stem = last.strip_suffix(".toml").unwrap_or(last);
+    let clean: String = stem
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    let clean = clean.trim_matches('-').to_string();
+    (!clean.is_empty()).then_some(clean)
+}
+
+/// Work out the folder for the app's source code: `--source-folder`, or ask in a
+/// terminal (remembering the answer), or the remembered folder. A refused answer
+/// is asked again, up to three times.
+fn choose_source_folder(
+    sys: &dyn System,
+    args: &Args,
+    app_name: &str,
+    repo: &str,
+) -> Result<Option<String>, String> {
+    let current = std::env::current_dir()
+        .map(|d| d.display().to_string())
+        .unwrap_or_default();
+    if let Some(f) = &args.source_folder {
+        return crate::platform::expand_folder(sys, f, &current).map(Some);
+    }
+    let remembered = crate::settings::load(sys).source_folder;
+    if !sys.is_terminal() {
+        return Ok(remembered);
+    }
+    let default = remembered
+        .or_else(|| crate::platform::default_source_folder(sys))
+        .unwrap_or_default();
+    sys.say("");
+    sys.say(&format!(
+        "{app_name}'s code will be downloaded into a folder of its own, called {repo}, inside a folder you choose."
+    ));
+    sys.say("To use the folder shown in brackets, just press Enter. To use another folder, type its full path and press Enter.");
+    for attempt in 1..=3 {
+        let typed = sys.ask_text(
+            &format!("Which folder should {app_name}'s source code go in?"),
+            &default,
+        );
+        match crate::platform::expand_folder(sys, &typed, &current) {
+            Ok(folder) => {
+                let saved = crate::settings::save(sys, &crate::settings::Settings { source_folder: Some(folder.clone()) });
+                match saved {
+                    Some(path) => sys.say(&format!("Your choice is saved for next time, in the file {path}")),
+                    None => sys.say("(Your choice could not be saved for next time, so you will be asked again.)"),
+                }
+                return Ok(Some(folder));
+            }
+            Err(e) if attempt < 3 => sys.say(&format!(
+                "{e} Type the full path of a folder, for example {default}, or just press Enter to use that one."
+            )),
+            Err(_) => {}
+        }
+    }
+    Err(format!("No folder was chosen after three tries. Start setupcheck again, and when it asks for the folder, just press Enter to use {default}."))
+}
+
+/// Run the whole program. Returns the exit code: 0 ready, 1 things to fix,
+/// 2 the program itself could not run.
+pub fn run(sys: &dyn System, raw_args: &[String]) -> i32 {
+    let mut args = match parse_args(raw_args) {
+        Ok(a) => a,
+        Err(e) => {
+            eprintln!(
+                "setupcheck could not start: {e}\nTo see everything setupcheck understands, copy this command and run it:\n  {}",
+                whole_command(sys, &["--help".to_string()])
+            );
+            return 2;
+        }
+    };
+    if args.help {
+        println!("{USAGE}");
+        return 0;
+    }
+    if args.version {
+        println!("setupcheck {}", crate::DISPLAY_VERSION);
+        return 0;
+    }
+    // Started with no app named in a window of its own (for example by a
+    // double-click): ask, and keep the window open at the end.
+    let in_own_window = args.source.is_none() && sys.is_terminal();
+    let code = run_inner(sys, &mut args);
+    if in_own_window {
+        sys.wait_for_enter("\nPress Enter to close this window.");
+    }
+    code
+}
+
+fn run_inner(sys: &dyn System, args: &mut Args) -> i32 {
+    if args.source.is_none() {
+        if !sys.is_terminal() {
+            println!("{}", list_message(sys));
+            return 0;
+        }
+        let files = crate::locate::list_apps(&crate::locate::search_dirs());
+        match choose_app(sys, &files) {
+            Ok(p) => args.source = Some(Source::Path(p)),
+            Err(e) => {
+                eprintln!("setupcheck stopped: {e}");
+                return 2;
+            }
+        }
+    }
+    let Some(source) = &args.source else { return 2 };
+    let local = |p: &Path| -> Result<(String, AppFileSource), String> {
+        let text = crate::locate::read_app_file(p)?;
+        let location = std::fs::canonicalize(p)
+            .unwrap_or_else(|_| p.to_path_buf())
+            .display()
+            .to_string();
+        Ok((
+            text,
+            AppFileSource {
+                kind: SourceKind::LocalFile,
+                location,
+                warning: None,
+            },
+        ))
+    };
+    let loaded = match source {
+        Source::Path(p) => local(p),
+        Source::Name(n) => {
+            crate::locate::find_app(n, &crate::locate::search_dirs()).and_then(|p| local(&p))
+        }
+        Source::Url(u) => crate::locate::fetch(u).map(|(text, from)| {
+            (
+                text,
+                AppFileSource {
+                    kind: SourceKind::Link,
+                    location: from,
+                    warning: None,
+                },
+            )
+        }),
+    };
+    match loaded {
+        Ok((text, source)) => run_loaded(sys, args, &text, source),
+        Err(e) => {
+            eprintln!("setupcheck stopped: {e}");
+            let apps = crate::locate::list_apps(&crate::locate::search_dirs());
+            if matches!(source, Source::Name(_)) && !apps.is_empty() {
+                eprintln!(
+                    "These app files were found. To check one, copy its whole command and run it:"
+                );
+                for p in &apps {
+                    eprintln!("  {}", whole_command(sys, &[p.display().to_string()]));
+                }
+            }
+            2
+        }
+    }
+}
+
+/// True when some item that is not ready has something to do (a command to run
+/// or lines to type).
+fn has_something_to_do(report: &Report) -> bool {
+    report.items().any(|i| {
+        i.status != Status::Ready
+            && i.fix
+                .as_ref()
+                .is_some_and(|f| f.install.is_some() || f.do_it_yourself.is_some())
+    })
+}
+
+/// The one fix flow, used by `--fix` and by a yes to the question after the summary.
+/// Returns the report from checking again.
+#[allow(clippy::too_many_arguments)]
+fn fix_flow(
+    sys: &dyn System,
+    app: &crate::appfile::AppFile,
+    opts: &mut Options,
+    report: Report,
+    warning: Option<&str>,
+    trust: &mut dyn FnMut(&str) -> bool,
+    log_path: &Path,
+) -> Report {
+    let go_on = warning.is_none_or(trust);
+    let (text, report) = if go_on {
+        let first = crate::fix::offer_fixes(sys, &report, None);
+        let mut log = first.log;
+        if first.build.is_some() {
+            opts.build_outcome = first.build;
+        }
+        println!("\nChecking again...\n");
+        let mut report = run_checks(sys, app, opts);
+        // The code may have been downloaded just now: then offer the build too.
+        let build_ready = report.items().any(|i| {
+            i.id == "build"
+                && i.fix.as_ref().is_some_and(|f| f.install.is_some())
+                && i.status != Status::Ready
+        });
+        if !first.build_offered && build_ready {
+            let second = crate::fix::offer_fixes(sys, &report, Some("build"));
+            log.extend(second.log.into_iter().skip(1));
+            if second.build.is_some() {
+                opts.build_outcome = second.build;
+                println!("\nChecking again...\n");
+                report = run_checks(sys, app, opts);
+            }
+        }
+        let mut text = log.join("\n");
+        text.push_str(&format!(
+            "\nAfter going through the items: {}\n\n",
+            report.headline
+        ));
+        (text, report)
+    } else {
+        sys.say("Nothing was installed, downloaded or built.");
+        (
+            format!(
+                "setupcheck for {} at {}: nothing installed, because the app file is not from the app's own repository and the answer was no.\n\n",
+                app.app.name,
+                crate::report::now_utc()
+            ),
+            report,
+        )
+    };
+    use std::io::Write;
+    let written = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(log_path)
+        .and_then(|mut f| f.write_all(text.as_bytes()));
+    if written.is_err() {
+        eprintln!(
+            "The record of what was installed could not be saved in {}.",
+            log_path.display()
+        );
+    }
+    report
+}
+
+fn shown(p: &Path) -> String {
+    std::fs::canonicalize(p)
+        .unwrap_or_else(|_| p.to_path_buf())
+        .display()
+        .to_string()
+}
+
+/// Save the results and print the summary. False if the results could not be saved.
+/// Write (or remove) the "get ready" script in the results folder and describe it
+/// in the report. Only a script for this system is written.
+fn attach_script(report: &mut Report, out: &Path) {
+    use crate::report::ScriptInfo;
+    let os = report.computer.system;
+    let plan = crate::script::plan(report);
+    let name = crate::script::file_name(&report.app.name, os);
+    let path = out.join(&name);
+    let folder = shown(out);
+    let full = format!("{}{}{}", folder, std::path::MAIN_SEPARATOR, name);
+    let mut info = ScriptInfo {
+        not_done_by_script: plan.not_done.clone(),
+        steps: plan.steps.iter().map(|s| s.info.clone()).collect(),
+        ..Default::default()
+    };
+    if plan.steps.is_empty() {
+        let _ = std::fs::remove_file(&path);
+        info.status = if report.next_steps.is_empty() {
+            "ready".into()
+        } else {
+            "nothing-to-script".into()
+        };
+        report.script = Some(info);
+        return;
+    }
+    match crate::script::render(report, &plan, os) {
+        Ok(text) => {
+            if std::fs::write(&path, text.as_bytes()).is_ok() {
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755));
+                }
+                let (how, cmd) = crate::script::how_to_start(os, &full, &folder, &name);
+                info.status = "script".into();
+                info.file_name = Some(name);
+                info.file_path = Some(full);
+                info.how_to_start = how;
+                info.start_command = Some(cmd);
+            } else {
+                info.status = "refused".into();
+                info.refused_reason = Some(format!(
+                    "The script could not be saved in the folder {folder}."
+                ));
+            }
+        }
+        Err(e) => {
+            let _ = std::fs::remove_file(&path);
+            info.status = "refused".into();
+            info.refused_reason = Some(format!(
+                "No script was made, because a value could not be written safely into it ({e}). Do the steps under \"What is missing from this computer\" one by one instead."
+            ));
+        }
+    }
+    report.script = Some(info);
+}
+
+fn save_and_show(report: &mut Report, out: &Path, html_path: &Path, json_path: &Path) -> bool {
+    attach_script(report, out);
+    let report = &*report;
+    let html_ok = std::fs::write(html_path, html::render(report)).is_ok();
+    let json_ok = std::fs::write(json_path, json::render(report)).is_ok();
+    if !html_ok || !json_ok {
+        eprintln!(
+            "setupcheck stopped: the results could not be saved in the folder {}. Check that the folder can be written to, or start setupcheck from another folder.",
+            out.display()
+        );
+        return false;
+    }
+    print!("{}", terminal::render(report));
+    println!();
+    println!(
+        "The same results as a page for your web browser: {}",
+        shown(html_path)
+    );
+    println!("The same results for an AI assistant: {}", shown(json_path));
+    true
+}
+
+/// The words that make this program check the same app again.
+fn check_again_words(args: &Args, source: &AppFileSource) -> Vec<String> {
+    let mut words = match source.kind {
+        SourceKind::Link => vec!["--url".to_string(), source.location.clone()],
+        SourceKind::LocalFile => vec![source.location.clone()],
+    };
+    if let Some(f) = &args.source_folder {
+        words.push("--source-folder".into());
+        words.push(f.clone());
+    }
+    words
+}
+
+/// Run the checks for an app file that has been read, from `source`.
+pub fn run_loaded(sys: &dyn System, args: &Args, text: &str, mut source: AppFileSource) -> i32 {
+    let app = match crate::appfile::parse(text) {
+        Ok(a) => a,
+        Err(e) => {
+            eprintln!(
+                "setupcheck stopped: {e}\nThe app file needs correcting by whoever wrote it."
+            );
+            return 2;
+        }
+    };
+    let out = args.out.clone().unwrap_or_else(|| {
+        PathBuf::from("setupcheck-results")
+            .join(app_file_name(&source).unwrap_or_else(|| app.file_stem()))
+    });
+    if std::fs::create_dir_all(&out).is_err() {
+        eprintln!(
+            "setupcheck stopped: the folder for the results, {}, could not be made. Start setupcheck from a folder you can save files in, such as your home folder.",
+            out.display()
+        );
+        return 2;
+    }
+    let (html_path, json_path, log_path) = result_paths(&out, &app.file_stem());
+
+    if source.kind == SourceKind::Link {
+        source.warning = crate::locate::link_warning(&source.location, &app);
+    }
+    let source_folder = match choose_source_folder(sys, args, &app.app.name, &app.repo_parts().1) {
+        Ok(f) => f,
+        Err(e) => {
+            eprintln!("setupcheck stopped: {e}");
+            return 2;
+        }
+    };
+    let check_again = whole_command(sys, &check_again_words(args, &source));
+    let mut rerun_words = vec![this_program()];
+    rerun_words.extend(match source.kind {
+        SourceKind::Link => vec!["--url".to_string(), source.location.clone()],
+        SourceKind::LocalFile => vec![source.location.clone()],
+    });
+    // For an app file from outside the app's own repository, ask once before
+    // anything is installed, downloaded or built.
+    let mut trusted: Option<bool> = None;
+    let mut trust = |w: &str| *trusted.get_or_insert_with(|| crate::fix::confirm_untrusted(sys, w));
+    let warning = source.warning.clone();
+
+    let mut deep = args.deep;
+    if deep {
+        if let Some(w) = &warning {
+            if !trust(w) {
+                sys.say("The app's code was not checked.");
+                deep = false;
+            }
+        }
+    }
+    let mut opts = Options {
+        deep,
+        source,
+        source_folder,
+        check_again,
+        build_outcome: None,
+        rerun_words,
+    };
+    let mut report = run_checks(sys, &app, &opts);
+    let mut fixed = false;
+
+    if args.fix {
+        print!("{}", terminal::render(&report));
+        println!();
+        report = fix_flow(
+            sys,
+            &app,
+            &mut opts,
+            report,
+            warning.as_deref(),
+            &mut trust,
+            &log_path,
+        );
+        fixed = true;
+    }
+    if !save_and_show(&mut report, &out, &html_path, &json_path) {
+        return 2;
+    }
+    // Without --fix, in a terminal, offer the same fix flow once.
+    let may_offer = !args.fix && !args.check_only && sys.is_terminal();
+    if may_offer
+        && has_something_to_do(&report)
+        && sys.ask_yes_no(
+            "\nDo you want to go through these now? Nothing is done without a yes for each one.",
+        )
+    {
+        report = fix_flow(
+            sys,
+            &app,
+            &mut opts,
+            report,
+            warning.as_deref(),
+            &mut trust,
+            &log_path,
+        );
+        fixed = true;
+        if !save_and_show(&mut report, &out, &html_path, &json_path) {
+            return 2;
+        }
+    }
+    if fixed {
+        println!("A record of what was installed: {}", shown(&log_path));
+    }
+    if !args.no_open {
+        if let Some((program, browser_args)) =
+            crate::platform::browser_command(sys.os(), &shown(&html_path))
+        {
+            let a: Vec<&str> = browser_args.iter().map(|s| s.as_str()).collect();
+            if sys.run(program, &a).is_none() {
+                println!("(The results page could not be opened by itself. Open the file named above in your web browser.)");
+            }
+        }
+    }
+    if report.ready {
+        0
+    } else {
+        1
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn p(v: &[&str]) -> Result<Args, String> {
+        parse_args(&v.iter().map(|s| s.to_string()).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn parses_the_three_ways_to_give_an_app_file() {
+        assert_eq!(
+            p(&["apps/x.toml"]).unwrap().source,
+            Some(Source::Path("apps/x.toml".into()))
+        );
+        assert_eq!(
+            p(&["--app", "x"]).unwrap().source,
+            Some(Source::Name("x".into()))
+        );
+        assert_eq!(
+            p(&["--url", "https://github.com/a"]).unwrap().source,
+            Some(Source::Url("https://github.com/a".into()))
+        );
+        assert_eq!(p(&[]).unwrap().source, None);
+    }
+
+    #[test]
+    fn flags_and_errors() {
+        let a = p(&["--app", "x", "--fix", "--deep", "--no-open", "--out", "r"]).unwrap();
+        assert!(a.fix && a.deep && a.no_open);
+        assert_eq!(a.out, Some(PathBuf::from("r")));
+        assert!(p(&["--app"]).is_err());
+        assert!(p(&["--app", "x", "y.toml"]).is_err());
+        assert!(p(&["--yes"]).is_err());
+    }
+
+    #[test]
+    fn bad_app_file_exits_with_2() {
+        let dir = std::env::temp_dir().join(format!("setupcheck-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("bad.toml");
+        std::fs::write(&f, "format = 1\n[app]\nname = 3\n").unwrap();
+        let s = crate::fake::FakeSystem::new(crate::system::OsKind::Linux);
+        let code = run(
+            &s,
+            &[
+                f.display().to_string(),
+                "--no-open".into(),
+                "--out".into(),
+                dir.display().to_string(),
+            ],
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(code, 2);
+    }
+
+    #[test]
+    fn exit_code_follows_readiness_and_results_are_written() {
+        let dir = std::env::temp_dir().join(format!("setupcheck-test-ok-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("demo.toml");
+        std::fs::write(&f, crate::appfile::SAMPLE).unwrap();
+        let args = vec![
+            f.display().to_string(),
+            "--no-open".into(),
+            "--out".into(),
+            dir.display().to_string(),
+        ];
+        let mut healthy = crate::fake::healthy(crate::system::OsKind::Linux);
+        healthy.cmd("apt-get --version", crate::fake::ok("apt 2.7\n"));
+        assert_eq!(run(&healthy, &args), 0);
+        let empty = crate::fake::FakeSystem::new(crate::system::OsKind::Macos);
+        assert_eq!(run(&empty, &args), 1);
+        assert!(dir.join("demo-setup-check.html").is_file());
+        assert!(dir.join("demo-setup-check.json").is_file());
+        assert!(!dir.join("demo-install-log.txt").exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn fix_asks_then_rechecks_and_writes_a_record() {
+        let dir = std::env::temp_dir().join(format!("setupcheck-test-fix-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("demo.toml");
+        std::fs::write(&f, crate::appfile::SAMPLE).unwrap();
+        let mut s = crate::fake::healthy(crate::system::OsKind::Macos);
+        s.commands.remove("trunk --version");
+        s.after_install.insert(
+            "cargo install trunk --locked".into(),
+            vec![("trunk --version".into(), crate::fake::ok("trunk 0.21.4\n"))],
+        );
+        s.answer(true);
+        let args = vec![
+            f.display().to_string(),
+            "--fix".into(),
+            "--no-open".into(),
+            "--out".into(),
+            dir.display().to_string(),
+        ];
+        assert_eq!(run(&s, &args), 0);
+        assert_eq!(
+            *s.ran_visible.borrow(),
+            vec!["cargo install trunk --locked".to_string()]
+        );
+        let log = std::fs::read_to_string(dir.join("demo-install-log.txt")).unwrap();
+        assert!(
+            log.contains("ran \"cargo install trunk --locked\": It finished."),
+            "{log}"
+        );
+        assert!(
+            log.contains("After going through the items: Ready to build Demo"),
+            "{log}"
+        );
+        let json = std::fs::read_to_string(dir.join("demo-setup-check.json")).unwrap();
+        assert!(json.contains("\"headline\": \"Ready to build Demo\""));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn deep_flag_adds_the_trial_build() {
+        let dir = std::env::temp_dir().join(format!("setupcheck-test-deep-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("demo.toml");
+        std::fs::write(&f, crate::appfile::SAMPLE).unwrap();
+        let mut s = crate::fake::healthy(crate::system::OsKind::Windows);
+        add_checkout(&mut s, "C:\\Users\\sam\\Projects");
+        s.cmd("cargo check -p demo --locked", crate::fake::ok(""));
+        let args = vec![
+            f.display().to_string(),
+            "--deep".into(),
+            "--source-folder".into(),
+            "C:\\Users\\sam\\Projects".into(),
+            "--no-open".into(),
+            "--out".into(),
+            dir.display().to_string(),
+        ];
+        assert_eq!(run(&s, &args), 0);
+        let json = std::fs::read_to_string(dir.join("demo-setup-check.json")).unwrap();
+        assert!(json.contains("\"deep_check_ran\": true"));
+        let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+        let build = v["groups"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|g| g["id"] == "build")
+            .unwrap();
+        assert_eq!(build["items"][0]["status"], "ready");
+        // The code in the person's folder is checked; nothing is downloaded again.
+        assert!(s
+            .ran
+            .borrow()
+            .iter()
+            .any(|c| c == "cargo check -p demo --locked"));
+        assert!(!s.ran.borrow().iter().any(|c| c.starts_with("git clone")));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A download of the demo app in `folder`, linked to the app's repository.
+    fn add_checkout(s: &mut crate::fake::FakeSystem, folder: &str) {
+        let os = s.os;
+        let target = crate::platform::join(os, folder, "demo");
+        s.dir(folder, true);
+        s.dir(&target, true);
+        let cfg = crate::platform::join(os, &crate::platform::join(os, &target, ".git"), "config");
+        s.files.insert(
+            cfg,
+            "[remote \"upstream\"]\n\turl = https://github.com/example/demo.git\n".into(),
+        );
+        let df = crate::fake::ok("Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/disk3s1 500000000 100000000 400000000 20% /\n");
+        s.cmd(&format!("df -Pk {folder}"), df);
+    }
+
+    /// Runs --fix and --deep for an app file fetched from `link`, answering the
+    /// questions in `answers`. Returns the fake system and the results folder.
+    fn fetched_run(link: &str, answers: &[bool], tag: &str) -> (crate::fake::FakeSystem, PathBuf) {
+        let dir =
+            std::env::temp_dir().join(format!("setupcheck-test-{tag}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut s = crate::fake::healthy(crate::system::OsKind::Macos);
+        s.commands.remove("trunk --version");
+        add_checkout(&mut s, "/Users/sam/Projects");
+        s.cmd("cargo check -p demo --locked", crate::fake::ok(""));
+        for a in answers {
+            s.answer(*a);
+        }
+        let args = parse_args(&[
+            "--fix".into(),
+            "--deep".into(),
+            "--source-folder".into(),
+            "/Users/sam/Projects".into(),
+            "--no-open".into(),
+            "--out".into(),
+            dir.display().to_string(),
+        ])
+        .unwrap();
+        let source = AppFileSource {
+            kind: SourceKind::Link,
+            location: link.into(),
+            warning: None,
+        };
+        run_loaded(&s, &args, crate::appfile::SAMPLE, source);
+        (s, dir)
+    }
+
+    #[test]
+    fn link_from_the_app_repository_gets_no_warning() {
+        let (s, dir) = fetched_run(
+            "https://raw.githubusercontent.com/example/demo/main/demo.toml",
+            &[true],
+            "same",
+        );
+        assert!(!s.questions.borrow().iter().any(|q| q.contains("trust")));
+        assert_eq!(
+            *s.ran_visible.borrow(),
+            vec!["cargo install trunk --locked".to_string()]
+        );
+        assert!(s
+            .ran
+            .borrow()
+            .iter()
+            .any(|c| c == "cargo check -p demo --locked"));
+        let json = std::fs::read_to_string(dir.join("demo-setup-check.json")).unwrap();
+        assert!(json.contains("\"warning\": null"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn link_from_elsewhere_asks_once_and_goes_on_after_yes() {
+        let (s, dir) = fetched_run(
+            "https://raw.githubusercontent.com/someone/else/main/demo.toml",
+            &[true, true],
+            "yes",
+        );
+        let q = s.questions.borrow();
+        assert!(q[0].contains("trust"), "{q:?}");
+        assert_eq!(q.iter().filter(|x| x.contains("trust")).count(), 1);
+        assert_eq!(
+            *s.ran_visible.borrow(),
+            vec!["cargo install trunk --locked".to_string()]
+        );
+        assert!(s
+            .ran
+            .borrow()
+            .iter()
+            .any(|c| c == "cargo check -p demo --locked"));
+        let json = std::fs::read_to_string(dir.join("demo-setup-check.json")).unwrap();
+        assert!(json.contains("does not come from Demo's own project on GitHub"));
+        let page = std::fs::read_to_string(dir.join("demo-setup-check.html")).unwrap();
+        assert!(page.contains("class=\"warning\""));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn link_from_elsewhere_with_no_runs_nothing() {
+        let (s, dir) = fetched_run(
+            "https://raw.githubusercontent.com/someone/else/main/demo.toml",
+            &[false],
+            "no",
+        );
+        assert_eq!(s.questions.borrow().len(), 1);
+        assert!(s.ran_visible.borrow().is_empty());
+        assert!(!s
+            .ran
+            .borrow()
+            .iter()
+            .any(|c| c.starts_with("git clone") || c.starts_with("cargo check")));
+        let log = std::fs::read_to_string(dir.join("demo-install-log.txt")).unwrap();
+        assert!(log.contains("nothing installed"), "{log}");
+        let json = std::fs::read_to_string(dir.join("demo-setup-check.json")).unwrap();
+        assert!(json.contains("\"deep_check_ran\": false"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn local_file_records_its_path_and_gets_no_warning() {
+        let dir =
+            std::env::temp_dir().join(format!("setupcheck-test-local-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("demo.toml");
+        std::fs::write(&f, crate::appfile::SAMPLE).unwrap();
+        let s = crate::fake::healthy(crate::system::OsKind::Linux);
+        run(
+            &s,
+            &[
+                f.display().to_string(),
+                "--no-open".into(),
+                "--out".into(),
+                dir.display().to_string(),
+            ],
+        );
+        let json = std::fs::read_to_string(dir.join("demo-setup-check.json")).unwrap();
+        assert!(json.contains("\"kind\": \"local-file\""));
+        assert!(json.contains("demo.toml"));
+        assert!(json.contains("\"warning\": null"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    fn demo_args(dir: &Path, extra: &[&str]) -> Args {
+        let mut v: Vec<String> = vec![
+            "--no-open".into(),
+            "--out".into(),
+            dir.display().to_string(),
+        ];
+        v.extend(extra.iter().map(|s| s.to_string()));
+        parse_args(&v).unwrap()
+    }
+
+    fn temp(tag: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("setupcheck-test-{tag}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn local_source() -> AppFileSource {
+        AppFileSource {
+            kind: SourceKind::LocalFile,
+            location: "/apps/demo.toml".into(),
+            warning: None,
+        }
+    }
+
+    fn json_of(dir: &Path) -> serde_json::Value {
+        serde_json::from_str(&std::fs::read_to_string(dir.join("demo-setup-check.json")).unwrap())
+            .unwrap()
+    }
+
+    #[test]
+    fn terminal_asks_for_the_folder_offers_the_default_and_saves_the_answer() {
+        let want = [
+            (
+                crate::system::OsKind::Linux,
+                "/home/sam/Projects",
+                "/home/sam/.config/setupcheck/settings.toml",
+            ),
+            (
+                crate::system::OsKind::Macos,
+                "/Users/sam/Projects",
+                "/Users/sam/Library/Application Support/setupcheck/settings.toml",
+            ),
+            (
+                crate::system::OsKind::Windows,
+                "C:\\Users\\sam\\Projects",
+                "C:\\Users\\sam\\AppData\\Roaming\\setupcheck\\settings.toml",
+            ),
+        ];
+        for (os, default, settings) in want {
+            let dir = temp("ask");
+            let mut s = crate::fake::healthy(os);
+            s.terminal = true;
+            s.text_answers.borrow_mut().push_back(String::new()); // Enter: take the default
+            s.answer(false); // "go through these now?"
+            run_loaded(
+                &s,
+                &demo_args(&dir, &[]),
+                crate::appfile::SAMPLE,
+                local_source(),
+            );
+            assert!(
+                s.questions.borrow()[0].contains("Which folder should Demo's source code go in?")
+            );
+            assert_eq!(json_of(&dir)["source_folder"], default, "{os:?}");
+            let written = s.written.borrow();
+            let saved: crate::settings::Settings =
+                toml::from_str(written.get(settings).unwrap()).unwrap();
+            assert_eq!(saved.source_folder.as_deref(), Some(default), "{os:?}");
+            assert!(s
+                .said
+                .borrow()
+                .iter()
+                .any(|l| l.contains("saved for next time") && l.contains(settings)));
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
+    }
+
+    #[test]
+    fn remembered_folder_is_the_default_and_is_used_without_a_terminal() {
+        let dir = temp("remember");
+        let mut s = crate::fake::healthy(crate::system::OsKind::Linux);
+        s.files.insert(
+            "/home/sam/.config/setupcheck/settings.toml".into(),
+            "source_folder = \"/data/code\"\n".into(),
+        );
+        // No terminal: the remembered folder is used, nothing is asked.
+        run_loaded(
+            &s,
+            &demo_args(&dir, &[]),
+            crate::appfile::SAMPLE,
+            local_source(),
+        );
+        assert!(s.questions.borrow().is_empty());
+        assert_eq!(json_of(&dir)["source_folder"], "/data/code");
+        // Terminal: it is offered as the default.
+        s.terminal = true;
+        run_loaded(
+            &s,
+            &demo_args(&dir, &["--check-only"]),
+            crate::appfile::SAMPLE,
+            local_source(),
+        );
+        assert_eq!(json_of(&dir)["source_folder"], "/data/code");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn source_folder_option_asks_nothing_and_saves_nothing() {
+        for os in [
+            crate::system::OsKind::Linux,
+            crate::system::OsKind::Macos,
+            crate::system::OsKind::Windows,
+        ] {
+            let dir = temp("option");
+            let mut s = crate::fake::healthy(os);
+            s.terminal = true;
+            let folder = if os == crate::system::OsKind::Windows {
+                "D:\\Src"
+            } else {
+                "/srv/src"
+            };
+            run_loaded(
+                &s,
+                &demo_args(&dir, &["--check-only", "--source-folder", folder]),
+                crate::appfile::SAMPLE,
+                local_source(),
+            );
+            assert!(s.questions.borrow().is_empty(), "{os:?}");
+            assert!(s.written.borrow().is_empty());
+            assert_eq!(json_of(&dir)["source_folder"], folder);
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
+    }
+
+    #[test]
+    fn no_terminal_and_nothing_remembered_skips_the_source_steps() {
+        let dir = temp("noterm");
+        let s = crate::fake::healthy(crate::system::OsKind::Macos);
+        run_loaded(
+            &s,
+            &demo_args(&dir, &[]),
+            crate::appfile::SAMPLE,
+            local_source(),
+        );
+        let v = json_of(&dir);
+        assert!(v["source_folder"].is_null());
+        let source_group = v["groups"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|g| g["id"] == "source")
+            .unwrap();
+        assert_eq!(source_group["items"][0]["status"], "needs-attention");
+        assert!(s.questions.borrow().is_empty());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn terminal_offers_the_fix_flow_once_and_yes_enters_it() {
+        let dir = temp("offer-yes");
+        let mut s = crate::fake::healthy(crate::system::OsKind::Linux);
+        s.terminal = true;
+        s.commands.remove("trunk --version");
+        s.answer(true); // go through these now
+        s.answer(false); // download the code (needed items come first)
+        s.answer(true); // install trunk (optional, so it comes last)
+        run_loaded(
+            &s,
+            &demo_args(&dir, &["--source-folder", "/home/sam/Projects"]),
+            crate::appfile::SAMPLE,
+            local_source(),
+        );
+        let q = s.questions.borrow();
+        assert!(
+            q[0].contains("Do you want to go through these now?"),
+            "{q:?}"
+        );
+        assert_eq!(
+            q.iter().filter(|x| x.contains("go through these")).count(),
+            1
+        );
+        assert_eq!(
+            *s.ran_visible.borrow(),
+            vec!["cargo install trunk --locked".to_string()]
+        );
+        assert!(dir.join("demo-install-log.txt").is_file());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn terminal_offer_answered_no_does_nothing() {
+        let dir = temp("offer-no");
+        let mut s = crate::fake::healthy(crate::system::OsKind::Windows);
+        s.terminal = true;
+        s.commands.remove("trunk --version");
+        s.answer(false);
+        run_loaded(
+            &s,
+            &demo_args(&dir, &["--source-folder", "C:\\Src"]),
+            crate::appfile::SAMPLE,
+            local_source(),
+        );
+        assert_eq!(s.questions.borrow().len(), 1);
+        assert!(s.ran_visible.borrow().is_empty());
+        assert!(!dir.join("demo-install-log.txt").exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn check_only_and_no_terminal_never_offer() {
+        for (terminal, extra) in [(true, vec!["--check-only"]), (false, vec![])] {
+            let dir = temp("checkonly");
+            let mut s = crate::fake::healthy(crate::system::OsKind::Macos);
+            s.terminal = terminal;
+            s.commands.remove("trunk --version");
+            let mut e = extra.clone();
+            e.extend(["--source-folder", "/Users/sam/Projects"]);
+            run_loaded(
+                &s,
+                &demo_args(&dir, &e),
+                crate::appfile::SAMPLE,
+                local_source(),
+            );
+            assert!(s.questions.borrow().is_empty(), "terminal={terminal}");
+            assert!(s.ran_visible.borrow().is_empty());
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
+        assert!(p(&["--fix", "--check-only"]).is_err());
+    }
+
+    #[test]
+    fn fetched_file_from_elsewhere_guards_the_download_too() {
+        let dir = temp("trust-dl");
+        let mut s = crate::fake::healthy(crate::system::OsKind::Linux);
+        s.answer(false); // do not trust
+        let args = demo_args(&dir, &["--fix", "--source-folder", "/home/sam/Projects"]);
+        let source = AppFileSource {
+            kind: SourceKind::Link,
+            location: "https://raw.githubusercontent.com/someone/else/main/demo.toml".into(),
+            warning: None,
+        };
+        s.terminal = false;
+        run_loaded(&s, &args, crate::appfile::SAMPLE, source);
+        assert!(s.ran_visible.borrow().is_empty());
+        assert!(s.ran_visible_in.borrow().is_empty());
+        assert!(s.made_dirs.borrow().is_empty());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn chooser_lists_apps_by_name_and_returns_the_choice() {
+        let dir = temp("choose");
+        let a = dir.join("a.toml");
+        let b = dir.join("b.toml");
+        let bad = dir.join("bad.toml");
+        std::fs::write(&a, crate::appfile::SAMPLE).unwrap();
+        std::fs::write(
+            &b,
+            crate::appfile::SAMPLE.replace("name = \"Demo\"", "name = \"Other\""),
+        )
+        .unwrap();
+        std::fs::write(&bad, "format = 1").unwrap();
+        let files = vec![a.clone(), bad.clone(), b.clone()];
+        let s = crate::fake::FakeSystem::new(crate::system::OsKind::Linux);
+        s.text_answers.borrow_mut().push_back("2".into());
+        assert_eq!(choose_app(&s, &files).unwrap(), b);
+        let said = s.said.borrow();
+        assert!(said.iter().any(|l| l == "  1. Demo — A demo app."));
+        assert!(said.iter().any(|l| l.starts_with("  2. Other")));
+        assert!(said.iter().any(|l| l.contains("bad.toml")));
+        drop(said);
+        s.text_answers.borrow_mut().push_back("9".into());
+        assert!(choose_app(&s, &files).is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn default_results_folder_is_per_app_file() {
+        let src = AppFileSource {
+            kind: SourceKind::LocalFile,
+            location: "/x/apps/artcraft.toml".into(),
+            warning: None,
+        };
+        assert_eq!(app_file_name(&src).as_deref(), Some("artcraft"));
+        let url = AppFileSource {
+            kind: SourceKind::Link,
+            location: "https://raw.githubusercontent.com/o/r/main/apps/vector craft.toml".into(),
+            warning: None,
+        };
+        assert_eq!(app_file_name(&url).as_deref(), Some("vector-craft"));
+    }
+
+    #[test]
+    fn chooser_asks_again_after_a_wrong_answer_and_stops_after_three() {
+        let dir = temp("choose-again");
+        let a = dir.join("a.toml");
+        std::fs::write(&a, crate::appfile::SAMPLE).unwrap();
+        let files = vec![a.clone()];
+        let s = crate::fake::FakeSystem::new(crate::system::OsKind::Macos);
+        for answer in ["two", "", "1"] {
+            s.text_answers.borrow_mut().push_back(answer.into());
+        }
+        assert_eq!(choose_app(&s, &files).unwrap(), a);
+        assert_eq!(s.questions.borrow().len(), 3);
+        assert!(s
+            .said
+            .borrow()
+            .iter()
+            .any(|l| l.contains("Type only the number")));
+        for answer in ["x", "9", "0"] {
+            s.text_answers.borrow_mut().push_back(answer.into());
+        }
+        let e = choose_app(&s, &files).unwrap_err();
+        assert!(e.contains("three tries"), "{e}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn refused_folder_is_asked_again_then_stops_plainly() {
+        let dir = temp("folder-again");
+        let mut s = crate::fake::healthy(crate::system::OsKind::Linux);
+        s.terminal = true;
+        for answer in ["a\"b", "/home/sam/Code"] {
+            s.text_answers.borrow_mut().push_back(answer.into());
+        }
+        s.answer(false);
+        run_loaded(
+            &s,
+            &demo_args(&dir, &[]),
+            crate::appfile::SAMPLE,
+            local_source(),
+        );
+        assert_eq!(json_of(&dir)["source_folder"], "/home/sam/Code");
+        assert!(s
+            .said
+            .borrow()
+            .iter()
+            .any(|l| l.contains("Type the full path of a folder")));
+
+        let mut s = crate::fake::healthy(crate::system::OsKind::Linux);
+        s.terminal = true;
+        for answer in ["a\"b", "c\"d", "e\"f"] {
+            s.text_answers.borrow_mut().push_back(answer.into());
+        }
+        let code = run_loaded(
+            &s,
+            &demo_args(&dir, &[]),
+            crate::appfile::SAMPLE,
+            local_source(),
+        );
+        assert_eq!(code, 2);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn started_with_no_app_in_its_own_window_waits_before_closing() {
+        let mut s = crate::fake::FakeSystem::new(crate::system::OsKind::Windows);
+        s.terminal = true;
+        // Whatever app files exist, three empty answers choose none.
+        run(&s, &[]);
+        assert_eq!(
+            s.said.borrow().last().map(String::as_str),
+            Some("\nPress Enter to close this window.")
+        );
+        // Started with an app named: no extra wait.
+        let s2 = crate::fake::FakeSystem::new(crate::system::OsKind::Windows);
+        run(&s2, &["--version".to_string()]);
+        assert!(s2.said.borrow().is_empty());
+    }
+
+    #[test]
+    fn build_is_offered_after_the_code_is_downloaded_in_the_same_session() {
+        let dir = temp("download-then-build");
+        let mut s = crate::fake::healthy(crate::system::OsKind::Linux);
+        s.dir("/home/sam/Projects", true);
+        s.cmd("df -Pk /home/sam/Projects", crate::fake::ok("Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/sda1 500000000 100000000 400000000 20% /\n"));
+        s.after_install_paths.insert(
+            "gh repo fork example/demo --clone".into(),
+            vec![
+                ("/home/sam/Projects/demo".into(), None),
+                (
+                    "/home/sam/Projects/demo/.git/config".into(),
+                    Some(
+                        "[remote \"upstream\"]\n\turl = https://github.com/example/demo.git\n"
+                            .into(),
+                    ),
+                ),
+            ],
+        );
+        s.answer(true); // download
+        s.answer(true); // build
+        run_loaded(
+            &s,
+            &demo_args(&dir, &["--fix", "--source-folder", "/home/sam/Projects"]),
+            crate::appfile::SAMPLE,
+            local_source(),
+        );
+        assert_eq!(
+            *s.ran_visible_in.borrow(),
+            vec![
+                (
+                    "/home/sam/Projects".to_string(),
+                    "gh repo fork example/demo --clone".to_string()
+                ),
+                (
+                    "/home/sam/Projects/demo".to_string(),
+                    "cargo build -p demo".to_string()
+                ),
+            ]
+        );
+        let v = json_of(&dir);
+        let build = v["groups"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|g| g["id"] == "build")
+            .unwrap();
+        assert_eq!(build["items"][0]["status"], "ready");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_script_is_written_beside_the_results_and_removed_when_not_needed() {
+        let dir = temp("script-file");
+        let s = crate::fake::healthy(crate::system::OsKind::Linux);
+        run_loaded(
+            &s,
+            &demo_args(&dir, &["--source-folder", "/home/sam/Projects"]),
+            crate::appfile::SAMPLE,
+            local_source(),
+        );
+        let f = dir.join("Get ready for Demo.sh");
+        assert!(f.is_file());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                std::fs::metadata(&f).unwrap().permissions().mode() & 0o111,
+                0o111
+            );
+        }
+        let v = json_of(&dir);
+        assert_eq!(v["script"]["status"], "script");
+        assert!(v["script"]["start_command"]
+            .as_str()
+            .unwrap()
+            .starts_with("bash '"));
+        // A computer with nothing to do: no script, and an old one is removed.
+        let mut r = crate::checks::run_checks(
+            &s,
+            &crate::appfile::parse(crate::appfile::SAMPLE).unwrap(),
+            &crate::checks::Options::default(),
+        );
+        for g in r.groups.iter_mut() {
+            for i in g.items.iter_mut() {
+                i.status = Status::Ready;
+            }
+        }
+        r.next_steps.clear();
+        attach_script(&mut r, &dir);
+        assert!(!f.exists());
+        assert_eq!(r.script.unwrap().status, "ready");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}

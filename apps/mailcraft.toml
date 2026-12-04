@@ -1,0 +1,87 @@
+# App file for MailCraft, for setupcheck.
+# MailCraft is made by UCSLabs, independently of the storytold team (a third-party app on the Craft Wiki).
+# Facts read from github.com/UCSLabs/mailcraft on 4 December 2026:
+# README.md, CONTRIBUTING.md, AGENTS.md, Cargo.toml and .github/workflows/ci.yml.
+
+format = 1
+
+[app]
+name = "MailCraft"
+# README.md tagline.
+description = "An open-source mail, calendar, contacts and tasks program, written from scratch in Rust."
+
+[links]
+repository = "https://github.com/UCSLabs/mailcraft"
+issues = "https://github.com/UCSLabs/mailcraft/issues"
+# README.md (Contributing): "Read CONTRIBUTING.md and AGENTS.md first".
+contributor_guide = "https://github.com/UCSLabs/mailcraft/blob/main/CONTRIBUTING.md"
+
+# Cargo.toml: one git dependency, on UCSLabs' copy of winit.
+[[links.build_dependencies]]
+url = "https://github.com/UCSLabs/winit"
+for = "UCSLabs' copy of the winit window library, used in place of the published one."
+
+# CONTRIBUTING.md: each contributor signs the Contributor Licence Agreement once, on their first pull request.
+[[links.other]]
+url = "https://github.com/UCSLabs/mailcraft/blob/main/CLA.md"
+for = "The Contributor Licence Agreement, signed once by a comment on your first pull request."
+
+[rust]
+# Cargo.toml: rust-version = "1.95". No rust-toolchain file, so no pinned version.
+# (.github/workflows/ci.yml builds with Rust 1.98.1; that is not a pin.)
+minimum = "1.95"
+components = []
+targets = []
+# README.md (Web): the web build needs the wasm32-unknown-unknown target.
+optional_targets = ["wasm32-unknown-unknown"]
+
+[[tools]]
+id = "trunk"
+name = "Trunk (web build tool)"
+why = "Builds the optional web version of MailCraft."
+program = "trunk"
+optional = true
+# README.md (Web): "install trunk and the wasm32-unknown-unknown target". No version or install command is given.
+
+[system.windows]
+# Not yet known: the repository does not list Windows system packages.
+winget = []
+
+[system.macos]
+# Not yet known: the repository does not list Homebrew packages for building.
+brew = []
+
+[system.linux]
+# .github/workflows/ci.yml ("Windowing and file-dialog headers the desktop app links against").
+apt = [
+  "libxkbcommon-dev",
+  "libwayland-dev",
+  "libgtk-3-dev",
+]
+# Not yet known: the repository gives no dnf or pacman build packages.
+dnf = []
+pacman = []
+
+[resources]
+# Not yet known: the repository does not say how much disk space or memory a build needs.
+disk_gb = 0
+memory_gb = 0
+
+[deep_check]
+# README.md: "cargo run --release -p mailcraft -- --sample" builds the app. A check is quicker.
+cargo_args = ["check", "-p", "mailcraft", "--locked"]
+
+[build]
+# check_args: left out. The repository documents state no plain "cargo check" command;
+# setupcheck uses the [deep_check] section above instead.
+# build_args: left out. README.md, CONTRIBUTING.md and AGENTS.md state no build command.
+
+# README.md (Build and run): "cargo run --release -p mailcraft -- --sample".
+[[build.start]]
+cargo = ["run", "--release", "-p", "mailcraft"]
+app_words = ["--sample"]
+note = "Opens an invented mailbox to try things on and keeps nothing. Without --sample, MailCraft keeps your mailbox and saves as you go."
+
+# README.md: "Everything CI runs: cargo xtask ci (formatting, clippy with warnings as errors, the tests, ...)".
+[[build.test]]
+cargo = ["xtask", "ci"]

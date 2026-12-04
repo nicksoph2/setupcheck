@@ -1,0 +1,136 @@
+# App file for FilmCraft, for setupcheck.
+# Facts read from github.com/storytold/filmcraft on 4 December 2026:
+# README.md, CONTRIBUTING.md, docs/contributing.md, docs/web.md, Cargo.toml and
+# .github/workflows/ci.yml.
+
+format = 1
+
+[app]
+name = "FilmCraft"
+# README.md tagline.
+description = "Video editing, color and sound: an open-source, professional non-linear video editor, built in pure Rust."
+
+[links]
+repository = "https://github.com/storytold/filmcraft"
+issues = "https://github.com/storytold/filmcraft/issues"
+# CONTRIBUTING.md points to docs/contributing.md for setup per system, building and the checks.
+contributor_guide = "https://github.com/storytold/filmcraft/blob/main/docs/contributing.md"
+
+# Cargo.toml: git dependencies on storytold/craft-libs, and storytold's copies of egui and winit.
+[[links.build_dependencies]]
+url = "https://github.com/storytold/craft-libs"
+for = "Shared Rust libraries that FilmCraft is built from."
+
+[[links.build_dependencies]]
+url = "https://github.com/storytold/egui"
+for = "storytold's copy of the egui interface library, used in place of the published one."
+
+[[links.build_dependencies]]
+url = "https://github.com/storytold/winit"
+for = "storytold's copy of the winit window library, used in place of the published one."
+
+[[links.other]]
+url = "https://github.com/storytold/filmcraft/blob/main/CONTRIBUTING.md"
+for = "The first page for contributors: what to read before starting."
+
+# AGENTS.md: shared rules for the storytold apps.
+[[links.other]]
+url = "https://github.com/storytold/craft-contrib"
+for = "Shared rules for contributors to the storytold apps."
+
+# README.md: craft-fonts is an optional build input.
+[[links.other]]
+url = "https://github.com/storytold/craft-fonts"
+for = "Optional: Japanese fonts for the interface and titles (not needed to build)."
+
+[rust]
+# Cargo.toml: rust-version = "1.95" (docs/contributing.md: "stable >= 1.95"). No rust-toolchain file.
+minimum = "1.95"
+# docs/contributing.md (Setup): "rustup component add rustfmt clippy".
+components = ["rustfmt", "clippy"]
+targets = []
+# docs/contributing.md and docs/web.md: the wasm32 target is for the web build (cargo xtask wasm / web).
+optional_targets = ["wasm32-unknown-unknown"]
+
+[[tools]]
+id = "ffmpeg"
+name = "ffmpeg"
+why = "Used only by some tests, as a reference and to make test files; the tests skip without it."
+program = "ffmpeg"
+optional = true
+# docs/contributing.md: "ffmpeg + ffprobe (optional)"; macOS: "brew install ffmpeg"; Linux: "ffmpeg from
+# your distribution, built with libx264 and libx265" (no package name given). No version is given.
+[tools.install]
+brew = "ffmpeg"
+
+[[tools]]
+id = "wasm-bindgen"
+name = "wasm-bindgen command tool"
+why = "Builds the optional web version of FilmCraft (cargo xtask web)."
+program = "wasm-bindgen"
+optional = true
+# docs/web.md: "exactly the wasm-bindgen crate version (0.2.129)",
+# "cargo install wasm-bindgen-cli --version 0.2.129 --locked".
+known_good = "0.2.129"
+[tools.install]
+cargo_crate = "wasm-bindgen-cli"
+
+[[tools]]
+id = "wasm-opt"
+name = "wasm-opt (binaryen)"
+why = "Makes the optional web build smaller; used by cargo xtask web when found."
+program = "wasm-opt"
+optional = true
+# docs/web.md: "wasm-opt (optional), any recent binaryen, brew install binaryen".
+[tools.install]
+brew = "binaryen"
+
+[system.windows]
+# Not yet known: the repository does not list Windows system packages.
+# (docs/contributing.md asks for the MSVC build tools, which setupcheck checks itself.)
+winget = []
+
+[system.macos]
+# Not yet known: the repository lists no Homebrew packages for building (only ffmpeg, above, for tests).
+brew = []
+
+[system.linux]
+# From .github/workflows/ci.yml (the packages its Ubuntu gate installs), plus libgtk-3-dev, which
+# docs/contributing.md names for Linux ("ALSA (libasound2-dev) and GTK 3 (libgtk-3-dev)").
+# pkg-config is left out here because setupcheck always checks it on Linux.
+apt = [
+  "libxkbcommon-dev",
+  "libwayland-dev",
+  "libx11-dev",
+  "libxcb1-dev",
+  "libxcursor-dev",
+  "libxrandr-dev",
+  "libxi-dev",
+  "libfontconfig1-dev",
+  "libfreetype-dev",
+  "mesa-vulkan-drivers",
+  "libasound2-dev",
+  "libvulkan1",
+  "libgtk-3-dev",
+]
+# Not yet known: the repository gives no dnf or pacman build packages.
+dnf = []
+pacman = []
+
+[resources]
+# Not yet known: the repository does not say how much disk space or memory a build needs.
+disk_gb = 0
+memory_gb = 0
+
+[deep_check]
+# README.md and docs/contributing.md: "cargo run --release -p filmcraft" builds the desktop app. A check is quicker.
+cargo_args = ["check", "-p", "filmcraft", "--locked"]
+
+[build]
+# check_args: left out. The repository documents state no plain "cargo check" command;
+# setupcheck uses the [deep_check] section above instead.
+# build_args: left out. README.md and docs/contributing.md state no build command.
+# README.md and docs/contributing.md: "cargo run --release -p filmcraft".
+run_args = ["run", "--release", "-p", "filmcraft"]
+# docs/contributing.md (Quality gates, Tests): "cargo nextest run --workspace (or cargo test --workspace)".
+test_args = ["test", "--workspace"]
